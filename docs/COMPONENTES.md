@@ -1,0 +1,201 @@
+# serverScripts.INFRA: componentes
+
+Uma seção por container ou imagem. Para cada um: o que é, imagem, configuração, privilégios,
+volumes, saúde e como é testado. Redes e perfis estão em [`ARQUITETURA.md`](ARQUITETURA.md).
+
+Legenda de privilégios: **nenhum** = usuário não root, sistema de arquivos somente leitura,
+`cap_drop: ALL`, `no-new-privileges`. Exceções estão justificadas.
+
+---
+
+## Entrada
+
+### `edge` (Caddy)
+- **Imagem:** `caddy` oficial com o módulo DNS da Cloudflare (build próprio em `images/caddy/`).
+- **Faz:** termina o HTTPS dentro da VM; roteia `/v1/*` para `scripts-api:8000` e `/hub/*`,
+  `/user/*` para o proxy do `jupyterhub:8000`.
+- **Config:** `deploy/config/Caddyfile`. Certificado por DNS-01 com token restrito à zona.
+  Cabeçalhos: HSTS, `X-Content-Type-Options`, `Referrer-Policy`. Log de acesso sem caminho
+  completo para `/user/*`.
+- **Privilégios:** nenhum. **Volumes:** dados de certificado (`/srv/exec/caddy`).
+- **Saúde:** `/healthz` próprio. **Testes:** e2e acessa API e hub por ele.
+
+### `edge-tunnel` (Newt do Pangolin)
+- **Imagem:** `fosrl/pangolin-cli` (fixada por digest).
+- **Faz:** abre o túnel até a VPS e entrega a conexão TCP do Resource ao `edge:443`.
+- **Rede:** só `edge_net` e `egress_net`. Não alcança nenhum outro serviço.
+- **Segredo:** id e segredo do site do Pangolin.
+
+---
+
+## Controle
+
+### `scripts-api` e `scripts-worker`
+- **Imagem:** `ghcr.io/didiprojects/serverscripts.api` (repositório serverScripts.API), versão
+  fixada no `.env`. Mesma imagem, comandos diferentes.
+- **Config:** variáveis em `deploy/.env` e segredos em `/run/secrets` (ver o `ARQUITETURA.md` da
+  API, seção 11).
+- **Privilégios:** nenhum. Precisa do socket do `storage-gateway` montado.
+
+### `scripts-db` (Postgres 16)
+- **Imagem:** `postgres:16` oficial.
+- **Config:** `btree_gist` e `pgcrypto` criados pela primeira migração da API; papéis
+  `scripts_owner` (migrações) e `scripts_app` (aplicação).
+- **Volumes:** `/srv/exec/db/postgres`. **Backup:** `pg_dump` antes do restic.
+
+### `openbao`
+- **Imagem:** `openbao/openbao` oficial.
+- **Faz:** guarda as chaves gocryptfs dos projetos (`kv/projects/<slug>`), credenciais de
+  callbacks e do `git-gateway`.
+- **Config:** armazenamento em arquivo (`/srv/exec/openbao`), *unseal* manual depois de reboot
+  (junto do `unlock.sh`) ou auto-unseal com chave guardada fora da VM (decidir na fase 0).
+  Política AppRole da API: só `kv/projects/*` e `kv/clients/*`.
+
+### `storage-gateway` (próprio, `services/storage-gateway/`)
+- **Linguagem:** Python 3.14, HTTP sobre socket unix (`/run/storage-gateway/gw.sock`).
+- **Operações:** `list`, `mkdir`, `rename`, `move`, `delete`, `upload_open/append/commit/abort`,
+  `usage`, `destroy`. **Não existe** `read`.
+- **Como age como a pessoa:** cada operação roda num processo filho com
+  `setpriv --reuid=<uid> --regid=<gid> --init-groups`, depois de conferir que o uid está no grupo
+  do projeto (via `sssd`).
+- **gocryptfs:** monta o projeto em `mnt/gw-<operação>` com a chave recebida da API para aquela
+  operação, e desmonta ao terminar (com tempo de vida curto para operações seguidas).
+- **Privilégios (exceção):** precisa de `SETUID`, `SETGID` e `/dev/fuse` com `SYS_ADMIN` para o
+  gocryptfs. Sem rede: só o socket unix.
+- **Logs:** operação, projeto, uid, tamanho, `path_hash`; nunca o nome.
+- **Testes:** unitários com usuários de teste; e2e de acesso cruzado.
+
+### `ldap-outpost`
+- **Imagem:** outpost LDAP do authentik, apontando para `auth.didilv93.com`.
+- **Faz:** expõe os usuários e grupos do authentik por LDAP dentro da VM.
+- **Segredo:** token do outpost.
+
+### `sssd`
+- **Imagem:** própria (`images/sssd/`), Ubuntu + `sssd-ldap`.
+- **Faz:** lê o LDAP do outpost e serve `nss`/`pam` pelo socket em `/var/lib/sss/pipes`,
+  compartilhado com `slurm*`, `jupyterhub` e `storage-gateway`.
+- **Config:** `deploy/config/sssd.conf.tmpl` com filtro de grupos `exec:proj:*` e cache curto (60 s)
+  para membros novos aparecerem rápido.
+
+---
+
+## Fila (Slurm)
+
+Uma imagem só (`images/slurm/`), Ubuntu + Slurm 26.05 compilado + Apptainer, usada em quatro
+papéis.
+
+| Container | Papel | Notas |
+|---|---|---|
+| `slurmctld` | controlador | `slurm.conf` gerado no boot com CPUs e memória da VM; `PrologSlurmctld`/`EpilogSlurmctld` chamam a API |
+| `slurmdbd` + `mariadb` | contabilidade | fair-share, histórico de uso; MariaDB oficial |
+| `slurmrestd` | API REST | `auth/jwt`; só na `control_net`; usado só pela API |
+| `slurmd` | nó de execução | roda sessões, preparações e lotes de IA |
+
+**Configuração principal (`deploy/config/slurm/`):**
+- partições: `ide` (sessões), `prep` (preparação de pacotes), `llm` (IA);
+- QoS: `alta`, `normal`, `fundo`; `PreemptType=preempt/qos`, `PreemptMode=REQUEUE`, `fundo`
+  preemptável por `alta` e `normal`, `GraceTime` para o lote salvar o progresso;
+- limites por sessão e por pessoa via QoS (valores da decisão 12.15), editados pela API;
+- `SelectType=select/cons_tres`, `cgroup.conf` com `ConstrainCores`, `ConstrainRAMSpace`;
+- `AuthAltTypes=auth/jwt` com a chave em segredo; `munge` para o tráfego interno.
+
+**`slurmd` (exceção de privilégios):** precisa de cgroups v2 delegados, `/dev/fuse` e
+`SYS_ADMIN` (gocryptfs e Apptainer), `NET_ADMIN` no próprio namespace (nftables das sessões).
+Compensações: não tem portas expostas, fica numa rede interna, e a VM isola do resto do servidor.
+O prólogo e o epílogo (`deploy/config/slurm/prolog.sh`, `epilog.sh`) são os únicos scripts que
+rodam como root por sessão.
+
+**Testes:** e2e de sessão, limites e preempção.
+
+---
+
+## Sessões
+
+### `jupyterhub`
+- **Imagem:** própria (`images/jupyterhub/`): JupyterHub + `batchspawner` +
+  `configurable-http-proxy`.
+- **Config (`deploy/config/jupyterhub_config.py`):**
+  - login OIDC pelo authentik (mesmo provedor da API);
+  - `named_servers` ligado; nome do servidor = slug do projeto;
+  - spawner lê `user_options` (IDE, CPUs, memória, tempo, reserva, início, QoS, conta) e monta o
+    script do job;
+  - **encerramento por ociosidade do hub desligado** (a regra de inatividade é da API);
+  - token de serviço da API com escopos `servers`, `read:users`, `read:servers`, `admin:servers`.
+- **Privilégios:** nenhum.
+- **Testes:** e2e de sessão.
+
+### Imagens dos IDEs (`images/ide-*`)
+
+| Imagem | Contém |
+|---|---|
+| `ide-rstudio` | R 4.5, RStudio Server (open source), `jupyter-rsession-proxy`, Quarto, `pak`, Git, gcc/gfortran/make, GDAL/PROJ/GEOS, libs de sistema comuns do CRAN |
+| `ide-jupyter` | Python 3.12, JupyterLab, IRkernel (R), `uv`, Git, gcc, Quarto |
+| `ide-vscode` | `code-server` + `jupyter-vscode-proxy`, R, Python, Node 24, Git, gcc, Quarto |
+
+Todas:
+- configuradas para o espelho ou proxy de pacotes (`.Rprofile`, `pip.conf`, `.npmrc`) e para o
+  `git-gateway` (`url.<gateway>.insteadOf=https://github.com/`);
+- com download de arquivos desligado onde o IDE permite (a listar por IDE na fase 2);
+- com aviso de fim de sessão (mecanismo a definir na fase 2);
+- bibliotecas instaladas em `~/.libs/<runtime>` (pasta do projeto), não na imagem.
+
+### Preparação de pacotes
+Não é um container: é um job na partição `prep`, com a **mesma imagem do IDE** pedido, sem o
+projeto montado (só `.libs/`), rede só para o `pkg-proxy`. Script em
+`deploy/config/slurm/prep.sh`.
+
+---
+
+## Saída para a internet
+
+### `pkg-proxy`
+- **Decisão pendente** (plano, "Em aberto"): espelhos internos (recomendado) ou Squid com inspeção
+  TLS.
+- **Com espelhos:** Nexus Community (PyPI, npm, R) ou devpi + verdaccio + cache do CRAN; as sessões
+  só conhecem `pacotes.interno`.
+- **Com inspeção:** Squid com `ssl_bump`, só `GET`/`HEAD` para CRAN, Posit Package Manager, PyPI e
+  npm; CA interna confiada pelas imagens dos IDEs.
+- **Registro:** cada pedido vira evento para `POST /internal/egress/events` (sessão, pacote,
+  decisão).
+
+### `git-gateway` (próprio, `services/git-gateway/`)
+- **Faz:** Git por HTTP inteligente para as sessões, só com os repositórios vinculados ao projeto.
+- **Como:**
+  - `fetch`/`clone`: atualiza um espelho local (`/srv/exec/git-mirrors/<projeto>/<repo>`) a partir
+    do GitHub e serve dele; repositórios públicos não vinculados podem ser clonados só para leitura;
+  - `push`: recebe no espelho local; um *pre-receive hook* recusa arquivos com extensão de dados,
+    arquivos acima de 2 MB e envios acima de 10 MB; aprovado, o gateway envia ao GitHub com a
+    credencial da plataforma (GitHub App), que a sessão nunca vê.
+- **Identifica a sessão** pelo IP de origem na `compute_net` e um token por sessão injetado no
+  ambiente do IDE (`GIT_CONFIG` com cabeçalho), conferido com a API.
+- **Registro:** pessoa, repositório, quantidade de commits e de arquivos, bytes, decisão; sem nomes.
+- **API própria** (para a scripts-api): vincular, desvincular, limites.
+- **Testes:** unitários do hook; e2e de saída.
+
+### `egress-proxy`
+- **Imagem:** Squid oficial.
+- **Faz:** outros domínios liberados pelo admin, por domínio, em modo só leitura (com inspeção) ou
+  completo (só `CONNECT`). Lista gerada a partir da API.
+- **Registro:** domínio, bytes enviados e recebidos, decisão, sessão.
+
+---
+
+## IA em lotes
+
+### `images/llm`
+- `llama-server` (llama.cpp) com o modelo montado só leitura de `/srv/exec/models`.
+- Roda como job na partição `llm`, QoS `fundo`, sem projeto montado e **sem rede** (nem a camada de
+  saída). Entrada e saída por `/srv/exec/llm/<lote>/`.
+- Ao receber `SIGTERM` (preempção), grava o progresso e sai dentro do `GraceTime`.
+
+---
+
+## Operação
+
+### `restic` (perfil `backup`)
+- **Imagem:** `restic/restic` oficial, com agendamento diário.
+- **O quê:** `pg_dump` do Postgres, `mariadb-dump` do MariaDB, `/srv/exec/projects` (já cifrado
+  pelo gocryptfs), `/srv/exec/openbao`, configurações.
+- **Para onde:** destino fora do servidor (a definir: disco externo, outro equipamento, nuvem).
+- **Retenção:** 30 dias, igual à dos projetos.
+- **Chave:** guardada fora da VM.
