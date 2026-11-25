@@ -52,7 +52,8 @@ prepare_cgroups() {
   local controller
   for controller in cpuset cpu memory pids; do
     grep -qw "$controller" "$root/cgroup.controllers" || { log "cgroup controller $controller missing"; exit 1; }
-    echo "+$controller" >"$root/cgroup.subtree_control"
+    # A restarted container finds them already enabled; writing again would fail with EBUSY.
+    grep -qw "$controller" "$root/cgroup.subtree_control" || echo "+$controller" >"$root/cgroup.subtree_control"
   done
   log "cgroups ready: $(cat "$root/cgroup.subtree_control")"
 }

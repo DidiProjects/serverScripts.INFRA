@@ -51,7 +51,7 @@ RUN groupadd --system --gid 990 slurm && useradd --system --uid 990 --gid slurm 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates curl gettext-base munge libmunge2 libjwt2 libjson-c5 libhttp-parser2.9 libyaml-0-2 \
-      libmariadb3 libdbus-1-3 libhwloc15 liblz4-1 libbpf1 nftables \
+      libmariadb3 libdbus-1-3 libhwloc15 libnuma1 liblz4-1 libbpf1 nftables \
  && curl -fsSL -o /tmp/apptainer.deb \
       "https://github.com/apptainer/apptainer/releases/download/v${APPTAINER_VERSION}/apptainer_${APPTAINER_VERSION}_amd64.deb" \
  && echo "${APPTAINER_SHA256}  /tmp/apptainer.deb" | sha256sum -c - \
