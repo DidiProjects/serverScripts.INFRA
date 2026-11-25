@@ -339,13 +339,13 @@ start=$(( $(date +%s) + 30 ))
 resv='{"name": "sess-ana-3", "users": ["ana"], "node_list": "exec-node", "core_count": {"set": true, "number": 1},
   "start_time": {"set": true, "number": '"$start"'}, "duration": {"set": true, "number": 10}}'
 REST_USER=scripts-api TOKEN=$op_token rest POST /slurm/v0.0.45/reservation "$resv" >/dev/null
-# An AI batch is exempt from the per-core memory (the model needs it) and is preempted instead.
+# An AI batch asking for that memory gets the cores it comes with, so it cannot hold it either.
 AS=bia submit --partition=llm --qos=fundo --requeue --cpus-per-task=1 --mem=$(( mem - 64 ))M   --wrap 'sleep 900' >/dev/null
 reserved_start sess-ana-3 "$start"
 compose exec -T slurmctld scancel -u bia >/dev/null 2>&1 || true
 compose exec -T slurmctld scancel -u ana >/dev/null 2>&1 || true
 delete_resv sess-ana-3
-echo "ok: an AI batch holding the memory gives way to a reserved session"
+echo "ok: an AI batch cannot hold a reserved session's memory either"
 
 # 7. Sessions through JupyterHub (roadmap 2.1): the scripts-api, with its service token, creates a
 # named server (project) for a person; batchspawner submits it to Slurm as that person with the

@@ -606,10 +606,10 @@ sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
     o portal mostra o total. Motivo: a reserva do Slurm segura núcleos, não memória; medido no
     serverScripts.INFRA (PR 1.6), uma sessão agendada ficou parada no horário porque o job de
     outra pessoa ocupava a memória, e pedir memória na reserva é ignorado (`TRES=cpu=1`). Com a
-    memória presa ao núcleo (`DefMemPerCPU`/`MaxMemPerCPU` nas partições `ide` e `prep`), quem
-    pede mais memória leva mais núcleos, nunca a memória de outra sessão. Lotes de IA ficam fora
-    da regra (o modelo precisa de memória com poucos núcleos) e são interrompidos quando uma
-    sessão precisa. Custo aceito: quem precisa de muita memória e pouca CPU ocupa núcleos ociosos;
+    memória presa ao núcleo (`DefMemPerCPU`/`MaxMemPerCPU` em todas as partições), quem pede mais
+    memória leva mais núcleos, nunca a memória de outra sessão. Vale também para os lotes de IA:
+    o Slurm não interrompe um lote para liberar memória a uma sessão reservada que espera (medido
+    no PR #14), então um lote com o modelo grande ocupa os núcleos correspondentes. Custo aceito: quem precisa de muita memória e pouca CPU ocupa núcleos ociosos;
     o relatório de uso ao fim da sessão mostra isso. Descartada: a API segurar e liberar sessões
     "assim que possível" conforme a memória das reservas (mais lógica, CPU e memória
     independentes).
@@ -617,3 +617,6 @@ sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
 **Em aberto, para as próximas rodadas de detalhe:**
 
 - Inspeção TLS no `pkg-proxy` ou espelhos internos (fase 3).
+- Lotes de IA e reservas futuras (fase 8): com a memória presa aos núcleos, o lote do modelo grande
+  ocupa quase a VM inteira. Verificar se ele começa quando há uma sessão agendada mais adiante e se
+  é interrompido no início dela.
