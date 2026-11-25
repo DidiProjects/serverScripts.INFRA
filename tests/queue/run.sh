@@ -72,10 +72,12 @@ wait_job() { # id -> final state
 }
 
 # 1. Accounting is enforced: without an association the job is refused at submission.
-if submit --mem=64M --wrap true >/dev/null 2>&1; then
+# Checked by the message, so a failure for any other reason does not pass for enforcement.
+if refusal=$(submit --mem=64M --wrap true 2>&1); then
   fail "unregistered person could submit a job"
 fi
-echo "ok: unregistered person refused"
+grep -qi "invalid account" <<<"$refusal" || fail "refused for another reason: $refusal"
+echo "ok: unregistered person refused ($refusal)"
 
 # What the scripts-api does for each project member (ensure_account): one account per project.
 compose exec -T slurmctld sacctmgr -i add account proj-teste Description=test Organization=exec >/dev/null
