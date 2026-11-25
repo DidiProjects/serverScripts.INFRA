@@ -18,6 +18,11 @@ compose() {
   docker compose -p "$project" -f "$deploy/compose.yml" --env-file "$work/.env" "$@"
 }
 cleanup() {
+  local status=$?
+  # Any failure, expected or not, leaves the daemons' own words in the output.
+  if [ "$status" -ne 0 ]; then
+    compose --profile '*' logs --tail 80 >&2 || true
+  fi
   # KEEP=1 leaves the stack up for debugging.
   [ "${KEEP:-0}" = 1 ] && { echo "kept: docker compose -p $project ..."; return; }
   compose --profile '*' down -v --remove-orphans >/dev/null 2>&1 || true
@@ -26,7 +31,7 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
-fail() { echo "FAIL: $*" >&2; compose logs --tail 50 >&2 || true; exit 1; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
 
 mkdir -p "$work/exec/secrets"
 head -c 1024 /dev/urandom >"$work/exec/secrets/munge.key"

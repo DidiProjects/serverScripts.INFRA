@@ -40,11 +40,13 @@ prepare_cgroups() {
   while read -r pid; do
     echo "$pid" >"$root/init/cgroup.procs" 2>/dev/null || true
   done <"$root/cgroup.procs"
-  local controllers
-  read -ra controllers <"$root/cgroup.controllers"
-  for controller in "${controllers[@]}"; do
+  # Only what the job cgroups use; anything else the kernel offers is left alone.
+  local controller
+  for controller in cpuset cpu memory pids; do
+    grep -qw "$controller" "$root/cgroup.controllers" || { log "cgroup controller $controller missing"; exit 1; }
     echo "+$controller" >"$root/cgroup.subtree_control"
   done
+  log "cgroups ready: $(cat "$root/cgroup.subtree_control")"
 }
 
 start_munge
