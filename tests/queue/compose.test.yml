@@ -1,0 +1,9 @@
+# Test-only additions to deploy/compose.yml: a directory shaped like authentik's LDAP outpost.
+services:
+  ldap:
+    # Relative to deploy/: Compose resolves every file of the stack from the first one.
+    build: ../tests/ldap
+    profiles: [control]
+    networks:
+      control_net:
+        aliases: [ldap-outpost]

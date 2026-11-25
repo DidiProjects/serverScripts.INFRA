@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Queue acceptance (roadmap PRs 1.2-1.6): the queue comes up from deploy/compose.yml; a person
+# Queue acceptance (roadmap 0.3, 1.2-1.6): the queue comes up from deploy/compose.yml with people
+# from a test LDAP shaped like authentik's outpost; a person
 # not registered in accounting cannot run jobs; once registered, a job runs under that person's
 # uid and is recorded by slurmdbd; a job past its memory request is stopped by its cgroup;
 # slurmrestd answers only to valid JWTs and runs jobs as the token's person; a session preempts
@@ -12,13 +13,16 @@
 set -euo pipefail
 
 image=${1:-serverscripts-slurm:dev}
+# The sssd image is built here unless given, so the slurm job of the images workflow can run
+# the whole stack.
+sssd_image=${SSSD_IMAGE:-}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 deploy=$(cd "$here/../../deploy" && pwd)
 work=$(mktemp -d)
 project=exec-test-$$
 
 compose() {
-  docker compose -p "$project" -f "$deploy/compose.yml" --env-file "$work/.env" "$@"
+  docker compose -p "$project" -f "$deploy/compose.yml" -f "$here/compose.test.yml"     --env-file "$work/.env" "$@"
 }
 cleanup() {
   local status=$?
@@ -40,19 +44,50 @@ mkdir -p "$work/exec/secrets"
 head -c 1024 /dev/urandom >"$work/exec/secrets/munge.key"
 head -c 24 /dev/urandom | base64 >"$work/exec/secrets/mariadb.password"
 head -c 32 /dev/urandom >"$work/exec/secrets/jwt_hs256.key"
+printf test-admin >"$work/exec/secrets/ldap_bind.password"
+if [ -z "$sssd_image" ]; then
+  sssd_image=serverscripts-sssd:test
+  docker build -q -t "$sssd_image" "$here/../../images/sssd" >/dev/null
+fi
 cat >"$work/.env" <<EOF
 EXEC_ROOT=$work/exec
 SLURM_IMAGE=$image
+SSSD_IMAGE=$sssd_image
 NODE_CPUS=2
 NODE_MEMORY_MB=1024
+LDAP_URI=ldap://ldap-outpost
+LDAP_BASE_DN=dc=ldap,dc=goauthentik,dc=io
+LDAP_BIND_DN=cn=admin,dc=ldap,dc=goauthentik,dc=io
+LDAP_USER_OBJECT_CLASS=posixAccount
+LDAP_GROUP_OBJECT_CLASS=groupOfNames
 EOF
 
 compose --profile control --profile compute up -d
 
-# Until sssd (PR 0.3) brings the authentik people, a local person stands in, on both sides.
+# 0. Identity (roadmap 0.3): people and project groups come from LDAP through sssd, in the
+# controller and in the node alike.
 for svc in slurmctld slurmd; do
-  compose exec -T "$svc" useradd --uid 10001 --create-home --shell /bin/bash ana
-  compose exec -T "$svc" useradd --uid 10002 --create-home --shell /bin/bash bia
+  who=""
+  for _ in $(seq 1 30); do
+    who=$(compose exec -T "$svc" getent passwd ana 2>/dev/null || true)
+    [ -n "$who" ] && break
+    sleep 1
+  done
+  [ "$who" = "ana:*:10001:10001:ana:/home/ana:/bin/bash" ] || fail "$svc: ana from LDAP is '$who'"
+done
+# id -nG exits 1 here: the personal primary group (gid = uid) is not a project group, so it has
+# no name in the VM. id prints both and succeeds.
+groups=$(compose exec -T slurmd id ana)
+grep -q '20001(exec-proj-teste)' <<<"$groups" || fail "ana's project group missing: $groups"
+compose exec -T slurmd getent group exec-proj-teste | grep -q ':20001:ana$'   || fail "project group not resolvable by getent"
+if compose exec -T slurmd getent passwd intruso >/dev/null; then fail "LDAP entry with a system uid accepted"; fi
+if compose exec -T slurmd getent group financeiro >/dev/null; then fail "non-project group leaked into the VM"; fi
+[ "$(compose exec -T slurmd getent passwd slurm | cut -d: -f3)" = 990 ] || fail "local slurm user shadowed"
+echo "ok: people and project groups from LDAP; system ids and other groups kept out"
+
+# Sessions run in the project folder; these homes only exist for the test's job outputs.
+for who in ana bia; do
+  compose exec -T slurmd install -d -o "$who" -m 0700 "/home/$who"
 done
 
 for _ in $(seq 1 90); do
@@ -64,8 +99,10 @@ done
 echo "ok: node idle"
 
 submit() { # args for sbatch; prints the job id
-  local who=${AS:-ana}
-  compose exec -T -u "$who" -w "/home/$who" slurmd sbatch --parsable "$@"
+  local who=${AS:-ana} uid
+  # docker exec -u resolves names from /etc/passwd only, not through sssd: pass the uid.
+  uid=$(compose exec -T slurmd id -u "$who")
+  compose exec -T -u "$uid" -w "/home/$who" slurmd sbatch --parsable "$@"
 }
 wait_job() { # id -> final state
   local id=$1 st

@@ -146,7 +146,7 @@ sistema comuns (GDAL, PROJ). O `slurmd` as converte em `.sif` e guarda em cache.
   `gidNumber` estáveis, e o `sssd` faz essa pessoa existir como usuário Linux em todos os
   containers e sessões.
 - **Projeto:** **individual ou de equipe** (decisão 12.3). Cada projeto é um grupo do authentik
-  `exec:proj:<slug>`, que vira um grupo POSIX dono da pasta (`2770` mais ACL padrão). Um projeto
+  `exec-proj-<slug>`, que vira um grupo POSIX dono da pasta (`2770` mais ACL padrão). Um projeto
   individual é um grupo com um membro. Pessoas e grupos são geridos **no authentik**; a plataforma
   não replica essa gestão.
 - **Sem dono (decisão 12.14):** todos os membros de um projeto têm o mesmo poder: enviar e
@@ -596,6 +596,10 @@ sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
     verdade. Durante o desenvolvimento, o linkedinho não analisa enquanto testamos sessões pesadas.
     **Antes da produção**, a fase 8 é adiantada: a IA vira lote preemptível dentro da VM, o
     `trem-llm` é desligado e a VM cresce para ~100 GB.
+21. **Nome dos grupos de projeto (2026-11-25):** `exec-proj-<slug>` no authentik, em vez de
+    `exec:proj:<slug>`. O `:` separa os campos do formato de grupo POSIX: com ele, `getent group`
+    falha ("Invalid argument") e `chown pessoa:grupo` fica ambíguo. Medido no teste de identidade
+    do serverScripts.INFRA.
 
 **Em aberto, para as próximas rodadas de detalhe:**
 

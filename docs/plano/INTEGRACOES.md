@@ -135,7 +135,7 @@ conexão ou fechar a aba, progresso e velocidade. Cota de disco checada antes de
 | **OIDC** (código + PKCE) | o shell do trem.FRONT e o `jupyterhub` | login com MFA no portal e no IDE |
 | **JWKS** do provedor | a `scripts-api` | validar o token de cada requisição |
 | **Client credentials** (OAuth2) | serviços externos | reservas e lotes de IA |
-| **API de administração** (`/api/v3/core/groups/`, `/core/users/`) | a `scripts-api`, com token restrito | ler os membros do grupo `exec:proj:<slug>` e procurar pessoas. A gestão de pessoas e grupos continua **no authentik** |
+| **API de administração** (`/api/v3/core/groups/`, `/core/users/`) | a `scripts-api`, com token restrito | ler os membros do grupo `exec-proj-<slug>` e procurar pessoas. A gestão de pessoas e grupos continua **no authentik** |
 | **LDAP** (outpost) | o `sssd` | transformar usuários e grupos em contas Linux |
 
 Um membro novo só ganha acesso aos arquivos quando o `sssd` atualiza o cache; a API invalida o cache
