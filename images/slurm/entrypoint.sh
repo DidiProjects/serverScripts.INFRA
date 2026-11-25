@@ -37,9 +37,17 @@ prepare_cgroups() {
     mount -o remount,rw "$root"
   fi
   mkdir -p "$root/init"
-  while read -r pid; do
-    echo "$pid" >"$root/init/cgroup.procs" 2>/dev/null || true
-  done <"$root/cgroup.procs"
+  # Reading cgroup.procs while moving its entries skips some (first CI run: EBUSY on
+  # subtree_control), so repeat until the root is empty.
+  local pid _
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    # Pseudo-files report size 0, so test the content, not [ -s ].
+    [ -n "$(<"$root/cgroup.procs")" ] || break
+    for pid in $(<"$root/cgroup.procs"); do
+      echo "$pid" >"$root/init/cgroup.procs" 2>/dev/null || true
+    done
+  done
+  [ -z "$(<"$root/cgroup.procs")" ] || { log "processes left in the cgroup root: $(tr '\n' ' ' <"$root/cgroup.procs")"; exit 1; }
   # Only what the job cgroups use; anything else the kernel offers is left alone.
   local controller
   for controller in cpuset cpu memory pids; do
