@@ -7,7 +7,8 @@ fail() { echo "CONFINEMENT FAIL: $*"; exit 1; }
 [ "$HOME" = /home/teste ] || fail "home is $HOME"
 [ "$(pwd)" = /home/teste ] || cd /home/teste || fail "cannot enter home"
 
-for path in /srv /run/munge /var/run/docker.sock /run/docker.sock /etc/slurm /var/lib/sss; do
+# Ubuntu images carry an empty /srv of their own; the node's /srv/exec must not be there.
+for path in /srv/exec /run/munge /var/run/docker.sock /run/docker.sock /etc/slurm /var/lib/sss; do
   [ ! -e "$path" ] || fail "$path is visible"
 done
 for cmd in sbatch srun scontrol squeue scancel munge docker; do
