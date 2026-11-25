@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Queue acceptance (roadmap 0.3, 1.2-1.6): the queue comes up from deploy/compose.yml with people
+# Queue acceptance (roadmap 0.3, 1.2-1.6, 2.1-2.4): the queue comes up from deploy/compose.yml with people
 # from a test LDAP shaped like authentik's outpost; a person
 # not registered in accounting cannot run jobs; once registered, a job runs under that person's
 # uid and is recorded by slurmdbd; a job past its memory request is stopped by its cgroup;
@@ -101,6 +101,10 @@ echo "ok: people and project groups from LDAP; system ids and other groups kept 
 for who in ana bia; do
   compose exec -T slurmd install -d -o "$who" -m 0700 "/home/$who"
 done
+# Project folders as the platform makes them: root-owned, the project group with setgid, closed to
+# everyone else (plan 4). "outro" belongs to nobody in this test.
+compose exec -T slurmd install -d -o root -g exec-proj-teste -m 2770 /srv/exec/projects/teste
+compose exec -T slurmd install -d -o root -g root -m 2770 /srv/exec/projects/outro
 
 for _ in $(seq 1 90); do
   state=$(compose exec -T slurmctld sinfo -h -o '%T' 2>/dev/null || true)
@@ -416,6 +420,23 @@ code=$(compose exec -T slurmctld curl -s -o /dev/null -w '%{http_code}' http://j
 who=$(compose exec -T slurmd ps -o user= -C jupyterhub-singleuser 2>/dev/null | head -1 || true)
 [ -z "$who" ] || [ "$who" = ana ] || fail "the IDE runs as '$who'"
 echo "ok: JupyterLab runs in ana's job and answers through the hub's proxy"
+
+# 9. Confinement (roadmap 2.4): from inside the session, as ana, with the job's exact Apptainer
+# call. Only the project folder is there, as home; the node, Slurm, munge and Docker are not.
+inside=$(compose exec -T slurmd runuser -u ana -- sh -c 'umask 0007; apptainer exec --containall --cleanenv   --home /srv/exec/projects/teste:/home/teste /srv/exec/images/ide-jupyter.sif sh -s' <"$here/inside_session.sh" 2>&1 | tail -1)
+[ "$inside" = confined ] || fail "inside the session: $inside"
+echo "ok: the session sees only its project folder; node, Slurm, munge and Docker stay out"
+if compose exec -T slurmd runuser -u bia -- ls /srv/exec/projects/teste >/dev/null 2>&1; then
+  fail "bia, not a member, can read the project folder"
+fi
+echo "ok: a non-member cannot open the project folder"
+
+# The promise of the product: the session lives on with no browser, for its whole time.
+sleep 30
+st=$(compose exec -T slurmctld squeue -h -u ana -n sess-ana -o %T)
+[ "$st" = RUNNING ] || fail "the session stopped with nobody connected ($st)"
+hub GET /users/ana | grep -qE '"ready": *true' || fail "the hub lost the session with nobody connected"
+echo "ok: the session keeps running with no browser connected"
 hub DELETE /users/ana/servers/teste >/dev/null
 
 echo "queue: all checks passed"

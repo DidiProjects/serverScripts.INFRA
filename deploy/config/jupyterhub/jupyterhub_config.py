@@ -86,12 +86,17 @@ class ExecSpawner(SlurmSpawner):
     req_begin = Unicode("", help="Slurm --begin for a scheduled session").tag(config=True)
     req_ide = Unicode("", help="IDE image name: /srv/exec/images/ide-<ide>.sif").tag(config=True)
     req_output = Unicode("/dev/null", help="Slurm --output of the session job").tag(config=True)
+    req_project = Unicode("", help="Project slug: the named server's name").tag(config=True)
 
     async def start(self):
         o = self.user_options or {}
         if o.get("ide") not in _IDES:
             raise ValueError(f"user_options.ide must be one of {sorted(_IDES)}")
         self.req_ide = o["ide"]
+        # The named server is the project; its folder becomes the session's home.
+        if not _NAME.match(self.name or ""):
+            raise ValueError(f"server name (project) must match {_NAME.pattern}")
+        self.req_project = self.name
         self.req_partition = "ide"
         self.req_nprocs = str(_int(o, "cpus", 1, 64))
         # No memory option: each core carries a fixed share, set by the partition (decision 12.22).
@@ -129,12 +134,20 @@ set -euo pipefail
 # The IDE runs in its image through Apptainer: --containall keeps the node's filesystem, /srv,
 # /run/munge and the Slurm binaries out of the session. Only the hub's variables go in, so the
 # single-user server can register with the hub and nothing else of the node leaks.
+project_dir=/srv/exec/projects/{{project}}
+if [ ! -d "$project_dir" ]; then
+  echo "project folder missing: {{project}}" >&2
+  exit 1
+fi
+# Files made in the session belong to the project group (setgid folder) and stay closed to others.
+umask 0007
 # APPTAINERENV_<name> survives --cleanenv as <name>; an --env-file would be evaluated as shell,
 # and values like ["access:servers!user=ana"] break it (CI, 2026-11-25).
 for var in $(compgen -e | grep -E '^(JUPYTERHUB_|JPY_)'); do
   export "APPTAINERENV_${var}=${!var}"
 done
-apptainer exec --containall --cleanenv /srv/exec/images/ide-{{ide}}.sif {{cmd}}
+# The project folder is the only host path in the session, as its home.
+apptainer exec --containall --cleanenv --home "$project_dir:/home/{{project}}" /srv/exec/images/ide-{{ide}}.sif {{cmd}}
 {{epilogue}}
 """
 # The IDE listens on the node's network so the hub's proxy reaches it at exec-node:<port>.
