@@ -99,10 +99,12 @@ case "$role" in
   slurmrestd)
     render_config
     log "starting"
-    # Refuses to run as root or SlurmUser; its own unprivileged user, JWT only. It also unshares
-    # a System V IPC namespace, which an unprivileged process in a container may not do (CI,
-    # 2026-11-25: "Operation not permitted"); the container already has a private IPC namespace.
-    SLURMRESTD_SECURITY=disable_unshare_sysv SLURM_JWT=daemon exec setpriv --reuid=slurmrestd --regid=slurmrestd --init-groups       slurmrestd -a rest_auth/jwt 0.0.0.0:6820
+    # Refuses to run as root or SlurmUser; its own unprivileged user, JWT only. Its own hardening
+    # calls unshare() for the System V IPC namespace and the file table, which Docker's default
+    # seccomp profile denies without SYS_ADMIN (CI, 2026-11-25: "Operation not permitted").
+    # The container already gives both: a private IPC namespace, and a process started fresh by
+    # this script with no descriptors inherited from anything else. The user check stays on.
+    SLURMRESTD_SECURITY=disable_unshare_sysv,disable_unshare_files SLURM_JWT=daemon exec setpriv --reuid=slurmrestd --regid=slurmrestd --init-groups       slurmrestd -a rest_auth/jwt 0.0.0.0:6820
     ;;
   *)
     log "unknown role"
