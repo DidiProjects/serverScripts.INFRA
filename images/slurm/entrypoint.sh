@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Starts munge, prepares the role and execs the Slurm daemon in the foreground.
 #
-#   entrypoint.sh slurmctld | slurmdbd | slurmd | slurmrestd | setup
+#   entrypoint.sh slurmctld | slurmdbd | slurmd | slurmrestd | setup | client <command...>
 #
 # Keys come from Compose secrets (/run/secrets), never from the image: munge_key for the daemons,
 # jwt_key where JWTs are verified (slurmctld, slurmdbd). slurmrestd gets neither.
 set -euo pipefail
 
-role=${1:?usage: entrypoint.sh slurmctld|slurmdbd|slurmd|slurmrestd|setup}
+role=${1:?usage: entrypoint.sh slurmctld|slurmdbd|slurmd|slurmrestd|setup|client <command...>}
 
 log() { echo "entrypoint[$role]: $*"; }
 
@@ -105,6 +105,13 @@ case "$role" in
     # The container already gives both: a private IPC namespace, and a process started fresh by
     # this script with no descriptors inherited from anything else. The user check stays on.
     SLURMRESTD_SECURITY=disable_unshare_sysv,disable_unshare_files SLURM_JWT=daemon exec setpriv --reuid=slurmrestd --regid=slurmrestd --init-groups       slurmrestd -a rest_auth/jwt 0.0.0.0:6820
+    ;;
+  client)
+    # A Slurm client (the hub submitting sessions): munge and slurm.conf, then the command.
+    shift
+    render_config
+    log "starting: $*"
+    exec "$@"
     ;;
   setup)
     # One-shot: waits for slurmdbd, applies the accounting baseline, exits.
