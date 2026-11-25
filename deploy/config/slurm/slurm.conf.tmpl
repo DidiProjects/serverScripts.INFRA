@@ -1,5 +1,5 @@
 # Rendered by images/slurm/entrypoint.sh at slurmctld start (NODE_* from deploy/.env) and handed
-# to slurmd by configless mode. Partitions, QoS and reservations arrive in PRs 1.5-1.6.
+# to slurmd by configless mode. The QoS themselves live in accounting (accounting.sh).
 
 ClusterName=exec
 SlurmctldHost=slurmctld
@@ -39,6 +39,15 @@ PriorityDecayHalfLife=7-0
 PriorityWeightFairshare=10000
 PriorityWeightAge=1000
 PriorityMaxAge=1-0
+PriorityWeightQOS=100000
+
+# Classes (plan 5.7): alta and normal preempt fundo (AI batches), which is requeued after its
+# GraceTime; sessions are never preempted. Per-QoS settings in accounting.sh.
+PreemptType=preempt/qos
+PreemptMode=REQUEUE
+# Only jobs that ask (--requeue: the AI batches) go back to the queue; a session that fails
+# must not restart on its own.
+JobRequeue=0
 
 ReturnToService=2
 MpiDefault=none
@@ -46,4 +55,7 @@ MpiDefault=none
 MailProg=/bin/true
 
 NodeName=exec-node CPUs=${NODE_CPUS} RealMemory=${NODE_MEMORY_MB} State=UNKNOWN
-PartitionName=ide Nodes=exec-node Default=YES MaxTime=12:00:00 State=UP
+# ide: IDE sessions. prep: package preparation before a session. llm: AI batches.
+PartitionName=ide Nodes=exec-node Default=YES MaxTime=12:00:00 AllowQos=alta,normal State=UP
+PartitionName=prep Nodes=exec-node MaxTime=00:30:00 AllowQos=alta,normal State=UP
+PartitionName=llm Nodes=exec-node MaxTime=7-00:00:00 AllowQos=fundo State=UP

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Queue acceptance (roadmap PRs 1.2-1.4): the queue comes up from deploy/compose.yml; a person
+# Queue acceptance (roadmap PRs 1.2-1.5): the queue comes up from deploy/compose.yml; a person
 # not registered in accounting cannot run jobs; once registered, a job runs under that person's
 # uid and is recorded by slurmdbd; a job past its memory request is stopped by its cgroup;
-# slurmrestd answers only to valid JWTs and runs jobs as the token's person.
+# slurmrestd answers only to valid JWTs and runs jobs as the token's person; a session preempts
+# an AI batch, which is requeued, and is itself never preempted.
 #
 #   tests/queue/run.sh [slurm-image]
 #
@@ -157,5 +158,59 @@ out=$(compose exec -T slurmd cat /home/ana/rest.out)
 [ "$out" = ana ] || fail "REST job ran as '$out', expected ana"
 echo "ok: job submitted through slurmrestd ran as ana"
 unset TOKEN
+
+# 5. Classes (plan 5.7): an AI batch (fundo, llm) holding the whole node gives way to a session
+# (normal, ide): after its grace time it goes back to the queue. Saving progress on SIGTERM is the
+# batch's own job (roadmap PR 8.1); here it is only reported.
+setup=$(compose ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}' | grep '^slurm-setup ' || true)
+[ "$setup" = "slurm-setup exited 0" ] || fail "slurm-setup: '$setup'"
+compose exec -T slurmctld sacctmgr -n -P show qos format=Name,Preempt,GraceTime | grep -qx 'fundo||00:02:00' \
+  || fail "QoS fundo is not the preemptable class with a 2-minute grace"
+compose exec -T slurmctld sacctmgr -n -P show qos format=Name,Preempt | grep -qx 'normal|fundo' \
+  || fail "QoS normal does not preempt fundo"
+# Production grace is 2 minutes (accounting.sh); the test does not wait that long.
+compose exec -T slurmctld sacctmgr -i modify qos where name=fundo set GraceTime=5 >/dev/null
+
+# shellcheck disable=SC2016  # the script runs in the job, not here
+batch=$(submit --partition=llm --qos=fundo --requeue --cpus-per-task="$(grep NODE_CPUS "$work/.env" | cut -d= -f2)" \
+  --mem=128M --output=/home/ana/batch.out --open-mode=append \
+  --wrap 'trap "echo saved; exit 0" TERM; echo started; for _ in $(seq 600); do sleep 1; done')
+for _ in $(seq 1 30); do
+  st=$(compose exec -T slurmctld squeue -h -j "$batch" -o %T)
+  [ "$st" = RUNNING ] && break
+  sleep 1
+done
+[ "$st" = RUNNING ] || fail "AI batch not running ($st)"
+
+session=$(submit --partition=ide --cpus-per-task=1 --mem=64M --wrap 'sleep 2')
+if [ "$(wait_job "$session")" != COMPLETED ]; then
+  for j in "$session" "$batch"; do compose exec -T slurmctld scontrol show job "$j" >&2 || true; done
+  compose exec -T slurmctld sh -c "grep -iE 'preempt|JobId=$session' /var/log/slurm/slurmctld.log | tail -40" >&2 || true
+  fail "session did not run while the batch held the node"
+fi
+
+info=$(compose exec -T slurmctld scontrol show job "$batch" -o)
+grep -qE 'Restarts=[1-9]' <<<"$info" || fail "AI batch was not requeued: $info"
+compose exec -T slurmctld scancel "$batch"
+echo "ok: a session preempted the AI batch, which went back to the queue"
+if compose exec -T slurmd cat /home/ana/batch.out | grep -q saved; then
+  echo "info: the batch script received SIGTERM during the grace time"
+else
+  echo "info: the batch script did not see SIGTERM; PR 8.1 must make sure its worker gets SIGTERM"
+fi
+
+# Sessions are never preempted: a normal session holding the node is not displaced by alta.
+first=$(submit --partition=ide --qos=normal --cpus-per-task="$(grep NODE_CPUS "$work/.env" | cut -d= -f2)" \
+  --mem=64M --wrap 'sleep 20')
+for _ in $(seq 1 30); do
+  [ "$(compose exec -T slurmctld squeue -h -j "$first" -o %T)" = RUNNING ] && break
+  sleep 1
+done
+second=$(submit --partition=ide --qos=alta --cpus-per-task=1 --mem=64M --wrap true)
+sleep 5
+[ "$(compose exec -T slurmctld squeue -h -j "$first" -o %T)" = RUNNING ] || fail "a session was preempted"
+[ "$(compose exec -T slurmctld squeue -h -j "$second" -o %T)" = PENDING ] || fail "alta did not wait for the node"
+compose exec -T slurmctld scancel "$first" "$second"
+echo "ok: an alta session waits instead of preempting a running session"
 
 echo "queue: all checks passed"

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Starts munge, prepares the role and execs the Slurm daemon in the foreground.
 #
-#   entrypoint.sh slurmctld | slurmdbd | slurmd | slurmrestd
+#   entrypoint.sh slurmctld | slurmdbd | slurmd | slurmrestd | setup
 #
 # Keys come from Compose secrets (/run/secrets), never from the image: munge_key for the daemons,
 # jwt_key where JWTs are verified (slurmctld, slurmdbd). slurmrestd gets neither.
 set -euo pipefail
 
-role=${1:?usage: entrypoint.sh slurmctld|slurmdbd|slurmd|slurmrestd}
+role=${1:?usage: entrypoint.sh slurmctld|slurmdbd|slurmd|slurmrestd|setup}
 
 log() { echo "entrypoint[$role]: $*"; }
 
@@ -105,6 +105,15 @@ case "$role" in
     # The container already gives both: a private IPC namespace, and a process started fresh by
     # this script with no descriptors inherited from anything else. The user check stays on.
     SLURMRESTD_SECURITY=disable_unshare_sysv,disable_unshare_files SLURM_JWT=daemon exec setpriv --reuid=slurmrestd --regid=slurmrestd --init-groups       slurmrestd -a rest_auth/jwt 0.0.0.0:6820
+    ;;
+  setup)
+    # One-shot: waits for slurmdbd, applies the accounting baseline, exits.
+    render_config
+    for _ in $(seq 1 60); do
+      sacctmgr --noheader show cluster >/dev/null 2>&1 && break
+      sleep 2
+    done
+    exec bash /etc/slurm-templates/accounting.sh
     ;;
   *)
     log "unknown role"
