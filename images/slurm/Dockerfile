@@ -45,7 +45,7 @@ LABEL org.opencontainers.image.source=https://github.com/DidiProjects/serverScri
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # Fixed ids: the munge key and the state directories are shared across containers by uid.
-RUN groupadd --system --gid 990 slurm && useradd --system --uid 990 --gid slurm --no-create-home slurm
+RUN groupadd --system --gid 990 slurm && useradd --system --uid 990 --gid slurm --no-create-home slurm  && groupadd --system --gid 991 slurmrestd  && useradd --system --uid 991 --gid slurmrestd --no-create-home slurmrestd
 
 # hadolint ignore=DL3008
 RUN apt-get update \

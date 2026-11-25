@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Queue acceptance (roadmap PRs 1.2-1.3): the queue comes up from deploy/compose.yml; a person
+# Queue acceptance (roadmap PRs 1.2-1.4): the queue comes up from deploy/compose.yml; a person
 # not registered in accounting cannot run jobs; once registered, a job runs under that person's
-# uid and is recorded by slurmdbd; a job past its memory request is stopped by its cgroup.
+# uid and is recorded by slurmdbd; a job past its memory request is stopped by its cgroup;
+# slurmrestd answers only to valid JWTs and runs jobs as the token's person.
 #
 #   tests/queue/run.sh [slurm-image]
 #
@@ -36,6 +37,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 mkdir -p "$work/exec/secrets"
 head -c 1024 /dev/urandom >"$work/exec/secrets/munge.key"
 head -c 24 /dev/urandom | base64 >"$work/exec/secrets/mariadb.password"
+head -c 32 /dev/urandom >"$work/exec/secrets/jwt_hs256.key"
 cat >"$work/.env" <<EOF
 EXEC_ROOT=$work/exec
 SLURM_IMAGE=$image
@@ -105,5 +107,55 @@ id=$(submit --mem=64M --output=/home/ana/oom.out \
 st=$(wait_job "$id")
 case "$st" in OUT_OF_MEMORY|FAILED) ;; *) fail "memory hog ended $st, expected OUT_OF_MEMORY" ;; esac
 echo "ok: memory hog stopped ($st)"
+
+# 4. slurmrestd: the scripts-api's path into the queue, as the person, by JWT.
+rest() { # method path [body]; prints "<http status> <body>"
+  local token=${TOKEN:-}
+  compose exec -T slurmctld curl -s -o /tmp/rest.out -w '%{http_code}' -X "$1" \
+    -H "X-SLURM-USER-NAME: ana" ${token:+-H "X-SLURM-USER-TOKEN: $token"} \
+    -H 'Content-Type: application/json' ${3:+--data "$3"} "http://slurmrestd:6820$2"
+  echo " $(compose exec -T slurmctld cat /tmp/rest.out)"
+}
+for _ in $(seq 1 30); do
+  code=$(rest GET /slurm/v0.0.45/ping/ | cut -d' ' -f1)
+  [ "$code" != 000 ] && break
+  sleep 1
+done
+
+# slurmrestd refuses a request with no token itself (401). A token it cannot judge is passed to
+# slurmctld, which verifies the signature; /ping/ then still answers 200 and reports the
+# controller as not responding in the body, so the body is what is checked.
+answered() { grep -Eq '"responding": *true' <<<"$1"; }
+
+reply=$(rest GET /slurm/v0.0.45/ping/)
+[ "${reply%% *}" = 401 ] || fail "ping without a token answered ${reply%% *}, expected 401"
+
+# The scripts-api signs these itself with the same key; scontrol token is the same HS256 JWT.
+valid=$(compose exec -T slurmctld scontrol token username=ana lifespan=300 | sed -n 's/^SLURM_JWT=//p')
+[ -n "$valid" ] || fail "scontrol token gave no token"
+for forged in not.a.token "${valid%?????}AAAAA"; do
+  reply=$(TOKEN=$forged rest GET /slurm/v0.0.45/ping/)
+  ! answered "$reply" || fail "a forged token reached the controller: $reply"
+done
+echo "ok: slurmrestd and slurmctld refuse missing, malformed and tampered tokens"
+
+TOKEN=$valid
+export TOKEN
+reply=$(rest GET /slurm/v0.0.45/ping/)
+answered "$reply" || fail "ping with ana's token: $reply"
+echo "ok: ping with ana's token"
+
+body='{"job": {"script": "#!/bin/bash\nid -un", "account": "proj-teste",
+  "current_working_directory": "/home/ana", "standard_output": "/home/ana/rest.out",
+  "environment": ["PATH=/usr/bin:/bin"], "memory_per_node": {"set": true, "number": 64}}}'
+reply=$(rest POST /slurm/v0.0.45/job/submit "$body")
+[ "${reply%% *}" = 200 ] || fail "REST submit answered: $reply"
+id=$(sed -n 's/.*"job_id": *\([0-9]*\).*/\1/p' <<<"$reply" | head -1)
+[ -n "$id" ] || fail "no job_id in: $reply"
+[ "$(wait_job "$id")" = COMPLETED ] || fail "REST job did not complete"
+out=$(compose exec -T slurmd cat /home/ana/rest.out)
+[ "$out" = ana ] || fail "REST job ran as '$out', expected ana"
+echo "ok: job submitted through slurmrestd ran as ana"
+unset TOKEN
 
 echo "queue: all checks passed"
