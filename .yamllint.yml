@@ -8,3 +8,6 @@ rules:
     allowed-values: ["true", "false", "on"]
   comments:
     min-spaces-from-content: 1
+    # The cloud-init header must be exactly "#cloud-config".
+    ignore: |
+      infra/cloud-init.yaml

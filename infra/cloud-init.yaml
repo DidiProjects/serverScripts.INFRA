@@ -1,0 +1,38 @@
+#cloud-config
+# First boot of the exec VM. create-vm.sh fills the @...@ placeholders. Everything else
+# (Docker, the encrypted data disk, Tailscale) is done by bootstrap.sh, which can be rerun.
+
+hostname: "@HOSTNAME@"
+timezone: Etc/UTC
+
+users:
+  - name: "@ADMIN_USER@"
+    groups: [sudo]
+    shell: /bin/bash
+    # Key-only access; sudo asks for no password because the account has none to ask for.
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - "@SSH_PUBKEY@"
+
+ssh_pwauth: false
+disable_root: true
+
+package_update: true
+package_upgrade: true
+packages:
+  - cryptsetup
+  - xfsprogs
+  - unattended-upgrades
+  - qemu-guest-agent
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-exec.conf
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+
+runcmd:
+  - [systemctl, enable, --now, qemu-guest-agent]
+  - [systemctl, reload, ssh]
