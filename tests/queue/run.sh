@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Queue acceptance (roadmap PR 1.2): slurmctld and slurmd come up from deploy/compose.yml, a job
-# submitted as an unprivileged person runs under that person's uid, and a job that goes past
-# its memory request is stopped by its cgroup.
+# Queue acceptance (roadmap PRs 1.2-1.3): the queue comes up from deploy/compose.yml; a person
+# not registered in accounting cannot run jobs; once registered, a job runs under that person's
+# uid and is recorded by slurmdbd; a job past its memory request is stopped by its cgroup.
 #
 #   tests/queue/run.sh [slurm-image]
 #
@@ -35,6 +35,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 mkdir -p "$work/exec/secrets"
 head -c 1024 /dev/urandom >"$work/exec/secrets/munge.key"
+head -c 24 /dev/urandom | base64 >"$work/exec/secrets/mariadb.password"
 cat >"$work/.env" <<EOF
 EXEC_ROOT=$work/exec
 SLURM_IMAGE=$image
@@ -49,7 +50,7 @@ for svc in slurmctld slurmd; do
   compose exec -T "$svc" useradd --uid 10001 --create-home --shell /bin/bash ana
 done
 
-for _ in $(seq 1 60); do
+for _ in $(seq 1 90); do
   state=$(compose exec -T slurmctld sinfo -h -o '%T' 2>/dev/null || true)
   [ "$state" = idle ] && break
   sleep 2
@@ -70,14 +71,33 @@ wait_job() { # id -> final state
   echo "${st:-UNKNOWN}"
 }
 
-# 1. A job runs as the person who submitted it.
+# 1. Accounting is enforced: without an association the job is refused at submission.
+if submit --mem=64M --wrap true >/dev/null 2>&1; then
+  fail "unregistered person could submit a job"
+fi
+echo "ok: unregistered person refused"
+
+# What the scripts-api does for each project member (ensure_account): one account per project.
+compose exec -T slurmctld sacctmgr -i add account proj-teste Description=test Organization=exec >/dev/null
+compose exec -T slurmctld sacctmgr -i add user ana Account=proj-teste >/dev/null
+
+# 2. A job runs as the person who submitted it, and slurmdbd records it.
 id=$(submit --mem=64M --output=/home/ana/whoami.out --wrap 'id -un; id -u')
 [ "$(wait_job "$id")" = COMPLETED ] || fail "whoami job did not complete"
 out=$(compose exec -T slurmd cat /home/ana/whoami.out | tr '\n' ' ')
 [ "$out" = "ana 10001 " ] || fail "job ran as '$out', expected 'ana 10001'"
 echo "ok: job ran as ana (10001)"
 
-# 2. Memory beyond the request is not reachable: tail holds a 300 MB line under --mem=64M.
+recorded=""
+for _ in $(seq 1 30); do
+  recorded=$(compose exec -T slurmctld sacct -n -X -P -j "$id" -o User,Account,State 2>/dev/null | head -1)
+  [ "$recorded" = "ana|proj-teste|COMPLETED" ] && break
+  sleep 2
+done
+[ "$recorded" = "ana|proj-teste|COMPLETED" ] || fail "sacct shows '$recorded'"
+echo "ok: sacct records the job ($recorded)"
+
+# 3. Memory beyond the request is not reachable: tail holds a 300 MB line under --mem=64M.
 id=$(submit --mem=64M --output=/home/ana/oom.out \
   --wrap 'head -c 300M /dev/zero | tail >/dev/null')
 st=$(wait_job "$id")

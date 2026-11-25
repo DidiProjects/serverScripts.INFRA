@@ -1,5 +1,5 @@
 # Rendered by images/slurm/entrypoint.sh at slurmctld start (NODE_* from deploy/.env) and handed
-# to slurmd by configless mode. Partitions, QoS and accounting arrive in PRs 1.3-1.6.
+# to slurmd by configless mode. Partitions, QoS and reservations arrive in PRs 1.5-1.6.
 
 ClusterName=exec
 SlurmctldHost=slurmctld
@@ -22,6 +22,20 @@ TaskPlugin=task/cgroup
 JobAcctGatherType=jobacct_gather/cgroup
 SelectType=select/cons_tres
 SelectTypeParameters=CR_Core_Memory
+
+# Accounting: only people and services registered by the scripts-api (sacctmgr associations,
+# one account per project or client) can run jobs; usage feeds fair-share and the history.
+AccountingStorageType=accounting_storage/slurmdbd
+AccountingStorageHost=slurmdbd
+AccountingStorageEnforce=associations,limits,qos,safe
+AccountingStorageTRES=cpu,mem
+JobAcctGatherFrequency=30
+
+PriorityType=priority/multifactor
+PriorityDecayHalfLife=7-0
+PriorityWeightFairshare=10000
+PriorityWeightAge=1000
+PriorityMaxAge=1-0
 
 ReturnToService=2
 MpiDefault=none
