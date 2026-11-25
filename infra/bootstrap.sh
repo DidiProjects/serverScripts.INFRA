@@ -23,12 +23,18 @@ step() { echo "bootstrap: $*"; }
 export DEBIAN_FRONTEND=noninteractive
 
 apt_repo() { # name, key url, repo line
-  local key=/etc/apt/keyrings/$1.asc
-  if [ ! -f "/etc/apt/sources.list.d/$1.list" ]; then
+  # apt reads a keyring by its extension: .asc is armored text, .gpg is binary. Tailscale serves
+  # a binary key (*.noarmor.gpg) and Docker an armored one, so the extension follows the URL.
+  local ext=asc
+  case "$2" in *.gpg) ext=gpg ;; esac
+  local key=/etc/apt/keyrings/$1.$ext list=/etc/apt/sources.list.d/$1.list
+  local line="deb [signed-by=$key] $3"
+  # Compared by content, so a rerun repairs a repository left half-configured.
+  if [ ! -s "$key" ] || [ "$(cat "$list" 2>/dev/null)" != "$line" ]; then
     install -d -m 0755 /etc/apt/keyrings
     curl -fsSL "$2" -o "$key"
     chmod a+r "$key"
-    echo "deb [signed-by=$key] $3" >"/etc/apt/sources.list.d/$1.list"
+    echo "$line" >"$list"
     apt-get update -q
   fi
 }
