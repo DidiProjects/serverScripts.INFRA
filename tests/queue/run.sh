@@ -16,6 +16,7 @@ image=${1:-serverscripts-slurm:dev}
 # The sssd image is built here unless given, so the slurm job of the images workflow can run
 # the whole stack.
 sssd_image=${SSSD_IMAGE:-}
+hub_image=${JUPYTERHUB_IMAGE:-serverscripts-jupyterhub:dev}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 deploy=$(cd "$here/../../deploy" && pwd)
 work=$(mktemp -d)
@@ -45,6 +46,9 @@ head -c 1024 /dev/urandom >"$work/exec/secrets/munge.key"
 head -c 24 /dev/urandom | base64 >"$work/exec/secrets/mariadb.password"
 head -c 32 /dev/urandom >"$work/exec/secrets/jwt_hs256.key"
 printf test-admin >"$work/exec/secrets/ldap_bind.password"
+hub_token=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' 
+')
+printf %s "$hub_token" >"$work/exec/secrets/hub_api.token"
 if [ -z "$sssd_image" ]; then
   sssd_image=serverscripts-sssd:test
   docker build -q -t "$sssd_image" "$here/../../images/sssd" >/dev/null
@@ -53,6 +57,8 @@ cat >"$work/.env" <<EOF
 EXEC_ROOT=$work/exec
 SLURM_IMAGE=$image
 SSSD_IMAGE=$sssd_image
+JUPYTERHUB_IMAGE=$hub_image
+HUB_AUTHENTICATOR=null
 NODE_CPUS=2
 NODE_MEMORY_MB=1024
 LDAP_URI=ldap://ldap-outpost
@@ -62,7 +68,7 @@ LDAP_USER_OBJECT_CLASS=posixAccount
 LDAP_GROUP_OBJECT_CLASS=groupOfNames
 EOF
 
-compose --profile control --profile compute up -d
+compose --profile control --profile compute --profile ide up -d
 
 # 0. Identity (roadmap 0.3): people and project groups come from LDAP through sssd, in the
 # controller and in the node alike.
@@ -320,5 +326,40 @@ echo "info: reserved session with another job holding the node's memory: ${st:-f
 compose exec -T slurmctld scancel -u bia >/dev/null 2>&1 || true
 compose exec -T slurmctld scancel -u ana >/dev/null 2>&1 || true
 delete_resv sess-ana-2
+
+# 7. Sessions through JupyterHub (roadmap 2.1): the scripts-api, with its service token, creates a
+# named server (project) for a person; batchspawner submits it to Slurm as that person with the
+# requested size. The IDE itself arrives in 2.2, so here the job only has to exist correctly.
+hub() { # method path [body]; prints "<http status> <body>"
+  compose exec -T slurmctld curl -s -o /tmp/hub.out -w '%{http_code}' -X "$1"     -H "Authorization: token $hub_token" -H 'Content-Type: application/json'     ${3:+--data "$3"} "http://jupyterhub:8081/hub/api$2"
+  echo " $(compose exec -T slurmctld cat /tmp/hub.out)"
+}
+for _ in $(seq 1 60); do
+  [ "$(hub GET / | cut -d' ' -f1)" = 200 ] && break
+  sleep 2
+done
+[ "$(hub GET / | cut -d' ' -f1)" = 200 ] || fail "hub API not answering"
+reply=$(hub POST /users/ana)
+case "${reply%% *}" in 201|409) ;; *) fail "creating ana in the hub: $reply" ;; esac
+
+# Anything that would reach the batch script unchecked is refused before Slurm sees it.
+reply=$(hub POST /users/ana/servers/teste '{"cpus": 1, "memory_mb": 256, "hours": 1, "qos": "normal", "account": "proj-teste; touch /tmp/pwned"}')
+[ "${reply%% *}" != 201 ] && [ "${reply%% *}" != 202 ] || fail "hub accepted a malformed account: $reply"
+hub DELETE /users/ana/servers/teste >/dev/null
+[ -z "$(compose exec -T slurmctld squeue -h -u ana -n sess-ana)" ] || fail "a malformed request reached Slurm"
+echo "ok: malformed user_options refused before Slurm"
+
+# Until 2.2 puts the IDE in the job, the job ends at once and the hub answers 500 ("batch job
+# has disappeared"); what is checked here is the job Slurm received.
+hub POST /users/ana/servers/teste '{"cpus": 1, "memory_mb": 256, "hours": 1, "qos": "normal", "account": "proj-teste"}' >/dev/null
+job=""
+for _ in $(seq 1 60); do
+  job=$(compose exec -T slurmctld sacct -n -X -P -u ana --name=sess-ana -o User,Partition,ReqCPUS,ReqMem,Account,QOS 2>/dev/null | tail -1)
+  [ -n "$job" ] && break
+  sleep 1
+done
+[ "$job" = "ana|ide|1|256M|proj-teste|normal" ] || fail "hub's job is '$job'"
+echo "ok: the hub turned a named server into a Slurm job as ana ($job)"
+hub DELETE /users/ana/servers/teste >/dev/null
 
 echo "queue: all checks passed"

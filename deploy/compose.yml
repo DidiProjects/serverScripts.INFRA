@@ -95,6 +95,28 @@ services:
       slurmctld:
         condition: service_started
 
+  # IDE sessions: the API creates named servers here; the hub submits them to Slurm as the person
+  # and its proxy forwards /user/<person>/<project>/ to the IDE on the compute node.
+  jupyterhub:
+    <<: *slurm
+    image: ${JUPYTERHUB_IMAGE:?set JUPYTERHUB_IMAGE in deploy/.env}
+    profiles: [ide]
+    command: [client, jupyterhub, -f, /etc/jupyterhub/jupyterhub_config.py]
+    hostname: jupyterhub
+    secrets: [munge_key, hub_api_token]
+    environment:
+      NODE_CPUS: ${NODE_CPUS:?}
+      NODE_MEMORY_MB: ${NODE_MEMORY_MB:?}
+      HUB_AUTHENTICATOR: ${HUB_AUTHENTICATOR:-oidc}
+    volumes:
+      - ./config/slurm:/etc/slurm-templates:ro
+      - ./config/jupyterhub:/etc/jupyterhub:ro
+      - ${EXEC_ROOT}/jupyterhub:/srv/jupyterhub
+      - sss_pipes:/var/lib/sss/pipes
+      - sss_mc:/var/lib/sss/mc:ro
+    networks: [control_net, compute_net]
+    depends_on: [slurmctld, sssd]
+
   mariadb:
     image: mariadb:11.4@sha256:a8992b5e5404d11e03c54a31d0c1bdea3fd116d283aa6d1a627551f29045309b
     profiles: [control]
@@ -147,6 +169,8 @@ secrets:
     file: ${EXEC_ROOT}/secrets/ldap_bind.password
   munge_key:
     file: ${EXEC_ROOT}/secrets/munge.key
+  hub_api_token:
+    file: ${EXEC_ROOT}/secrets/hub_api.token
   mariadb_password:
     file: ${EXEC_ROOT}/secrets/mariadb.password
   jwt_key:

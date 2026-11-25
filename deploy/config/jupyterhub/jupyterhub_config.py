@@ -1,0 +1,127 @@
+# JupyterHub for the exec platform. Each IDE session is a named server (name = project slug)
+# that batchspawner turns into a Slurm job submitted as the person. The scripts-api creates and
+# stops servers through the hub API; it owns the rules (lock, schedule, inactivity), the hub only
+# carries them out.
+import os
+import re
+from pathlib import Path
+
+from batchspawner import SlurmSpawner
+from traitlets import Unicode
+
+c = get_config()  # noqa: F821  (provided by JupyterHub when it loads this file)
+
+c.JupyterHub.bind_url = "http://0.0.0.0:8000"
+c.JupyterHub.hub_bind_url = "http://0.0.0.0:8081"
+# Sessions on the compute node reach the hub by its service name on compute_net.
+c.JupyterHub.hub_connect_url = "http://jupyterhub:8081"
+c.JupyterHub.db_url = "sqlite:////srv/jupyterhub/jupyterhub.sqlite"
+c.JupyterHub.cookie_secret_file = "/srv/jupyterhub/cookie_secret"
+
+c.JupyterHub.allow_named_servers = True
+# Plan 5.6.1: at most 2 sessions at once per person (each in a different project).
+c.JupyterHub.named_server_limit_per_user = 2
+# No idle culler: inactivity is decided by the scripts-api (plan 5.5), which stops servers itself.
+
+# --- Who can call the hub API ------------------------------------------------------------------
+c.JupyterHub.services = [
+    {"name": "scripts-api", "api_token": Path("/run/secrets/hub_api_token").read_text().strip()},
+]
+c.JupyterHub.load_roles = [
+    {
+        "name": "scripts-api",
+        "services": ["scripts-api"],
+        "scopes": ["admin:users", "admin:servers", "read:users", "read:servers", "servers"],
+    },
+]
+
+# --- People ------------------------------------------------------------------------------------
+if os.environ.get("HUB_AUTHENTICATOR", "oidc") == "oidc":
+    # authentik, same provider family as the portal; MFA is enforced there.
+    c.JupyterHub.authenticator_class = "generic-oauth"
+    c.GenericOAuthenticator.client_id = os.environ["OIDC_CLIENT_ID"]
+    c.GenericOAuthenticator.client_secret = Path("/run/secrets/hub_oidc_secret").read_text().strip()
+    c.GenericOAuthenticator.oauth_callback_url = os.environ["OIDC_CALLBACK_URL"]
+    c.GenericOAuthenticator.authorize_url = os.environ["OIDC_AUTHORIZE_URL"]
+    c.GenericOAuthenticator.token_url = os.environ["OIDC_TOKEN_URL"]
+    c.GenericOAuthenticator.userdata_url = os.environ["OIDC_USERINFO_URL"]
+    c.GenericOAuthenticator.scope = ["openid", "profile", "email"]
+    c.GenericOAuthenticator.username_claim = "preferred_username"
+    # Users are created by the scripts-api; login only opens servers that already exist.
+    c.GenericOAuthenticator.allow_existing_users = True
+else:
+    # Tests: no logins at all, everything goes through the API token.
+    c.JupyterHub.authenticator_class = "null"
+
+
+# --- Sessions as Slurm jobs ----------------------------------------------------------------------
+# user_options come from the scripts-api, but they end up in a batch script: every value is
+# checked against a strict shape here, so nothing reaching the hub can inject shell.
+_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$")
+
+
+def _int(options, key, low, high):
+    value = options.get(key)
+    if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+        raise ValueError(f"user_options.{key} must be an integer in [{low}, {high}]")
+    return value
+
+
+def _name(options, key, required=True):
+    value = options.get(key)
+    if value is None and not required:
+        return ""
+    if not isinstance(value, str) or not _NAME.match(value):
+        raise ValueError(f"user_options.{key} must match {_NAME.pattern}")
+    return value
+
+
+class ExecSpawner(SlurmSpawner):
+    """Maps the scripts-api's user_options onto the batchspawner request fields."""
+
+    # batchspawner hands every req_* trait to the template; begin is ours (scheduled start).
+    req_begin = Unicode("", help="Slurm --begin for a scheduled session").tag(config=True)
+
+    async def start(self):
+        o = self.user_options or {}
+        self.req_partition = "ide"
+        self.req_nprocs = str(_int(o, "cpus", 1, 64))
+        self.req_memory = f"{_int(o, 'memory_mb', 256, 1024 * 1024)}M"
+        self.req_runtime = f"{_int(o, 'hours', 1, 12)}:00:00"
+        self.req_qos = _name(o, "qos")
+        self.req_account = _name(o, "account")
+        self.req_reservation = _name(o, "reservation", required=False)
+        begin = o.get("begin", "")
+        if begin and not (isinstance(begin, str) and _TIME.match(begin)):
+            raise ValueError("user_options.begin must be YYYY-MM-DDTHH:MM[:SS]")
+        self.req_begin = begin
+        return await super().start()
+
+
+c.JupyterHub.spawner_class = ExecSpawner
+# The hub runs as root inside its container and submits as the person; runuser takes the
+# primary group and supplementary groups (the project groups) from NSS (sssd).
+c.ExecSpawner.exec_prefix = "runuser -u {username} --"
+c.ExecSpawner.batch_script = """#!/bin/bash
+#SBATCH --partition={{partition}}
+#SBATCH --qos={{qos}}
+#SBATCH --account={{account}}
+#SBATCH --cpus-per-task={{nprocs}}
+#SBATCH --mem={{memory}}
+#SBATCH --time={{runtime}}
+#SBATCH --job-name=sess-{{username}}
+#SBATCH --output=/dev/null
+{% if reservation %}#SBATCH --reservation={{reservation}}
+{% endif %}{% if begin %}#SBATCH --begin={{begin}}
+{% endif %}
+set -euo pipefail
+{{prologue}}
+{{cmd}}
+{{epilogue}}
+"""
+c.ExecSpawner.req_prologue = ""
+c.ExecSpawner.req_epilogue = ""
+# A scheduled session may wait for its reservation; the API, not the hub, decides when to give up.
+c.ExecSpawner.start_timeout = 24 * 3600
+c.ExecSpawner.http_timeout = 300
