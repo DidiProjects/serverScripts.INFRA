@@ -8,6 +8,9 @@ SlurmUser=slurm
 
 AuthType=auth/munge
 CredType=cred/munge
+# slurmrestd forwards each person's JWT (signed by the scripts-api); munge stays internal.
+AuthAltTypes=auth/jwt
+AuthAltParameters=jwt_key=/etc/slurm/jwt_hs256.key
 
 StateSaveLocation=/var/spool/slurmctld
 SlurmdSpoolDir=/var/spool/slurmd

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Starts munge, prepares the role and execs the Slurm daemon in the foreground.
 #
-#   entrypoint.sh slurmctld | slurmdbd | slurmd
+#   entrypoint.sh slurmctld | slurmdbd | slurmd | slurmrestd
 #
-# The munge key comes from the Compose secret munge_key (/run/secrets), never from the image.
+# Keys come from Compose secrets (/run/secrets), never from the image: munge_key for the daemons,
+# jwt_key where JWTs are verified (slurmctld, slurmdbd). slurmrestd gets neither.
 set -euo pipefail
 
-role=${1:?usage: entrypoint.sh slurmctld|slurmdbd|slurmd}
+role=${1:?usage: entrypoint.sh slurmctld|slurmdbd|slurmd|slurmrestd}
 
 log() { echo "entrypoint[$role]: $*"; }
 
@@ -58,10 +59,20 @@ prepare_cgroups() {
   log "cgroups ready: $(cat "$root/cgroup.subtree_control")"
 }
 
-start_munge
+# HS256 key that verifies the tokens the scripts-api signs for each person (AuthAltTypes).
+install_jwt_key() {
+  install -o slurm -g slurm -m 0600 /run/secrets/jwt_key /etc/slurm/jwt_hs256.key
+}
+
+# slurmrestd authenticates every request with the caller's JWT (SLURM_JWT=daemon) and must not
+# hold the munge key, which would let it act as anyone.
+if [ "$role" != slurmrestd ]; then
+  start_munge
+fi
 case "$role" in
   slurmctld)
     render_config
+    install_jwt_key
     # Bind mounts arrive owned by root; slurmctld drops to SlurmUser before writing state.
     chown slurm:slurm /var/spool/slurmctld /var/log/slurm
     log "starting"
@@ -75,6 +86,7 @@ case "$role" in
     unset STORAGE_PASS
     chown slurm:slurm /etc/slurm/slurmdbd.conf /var/log/slurm
     chmod 0600 /etc/slurm/slurmdbd.conf
+    install_jwt_key
     log "starting"
     exec slurmdbd -D
     ;;
@@ -83,6 +95,12 @@ case "$role" in
     # Configless: slurm.conf and cgroup.conf come from slurmctld, so the node never needs a copy.
     log "starting"
     exec slurmd -D --conf-server "${SLURMCTLD_HOST:-slurmctld}"
+    ;;
+  slurmrestd)
+    render_config
+    log "starting"
+    # Refuses to run as root or SlurmUser; its own unprivileged user, JWT only.
+    SLURM_JWT=daemon exec setpriv --reuid=slurmrestd --regid=slurmrestd --init-groups       slurmrestd -a rest_auth/jwt 0.0.0.0:6820
     ;;
   *)
     log "unknown role"

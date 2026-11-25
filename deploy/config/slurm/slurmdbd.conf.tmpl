@@ -2,6 +2,8 @@
 # secret mariadb_password; the rendered file is 0600 and owned by slurm, as slurmdbd requires.
 
 AuthType=auth/munge
+AuthAltTypes=auth/jwt
+AuthAltParameters=jwt_key=/etc/slurm/jwt_hs256.key
 DbdHost=slurmdbd
 SlurmUser=slurm
 PidFile=/run/slurm/slurmdbd.pid
