@@ -120,6 +120,7 @@ c.ExecSpawner.batch_script = """#!/bin/bash
 #SBATCH --time={{runtime}}
 #SBATCH --job-name=sess-{{username}}
 #SBATCH --output={{output}}
+#SBATCH --chdir=/tmp
 {% if reservation %}#SBATCH --reservation={{reservation}}
 {% endif %}{% if begin %}#SBATCH --begin={{begin}}
 {% endif %}
@@ -128,10 +129,12 @@ set -euo pipefail
 # The IDE runs in its image through Apptainer: --containall keeps the node's filesystem, /srv,
 # /run/munge and the Slurm binaries out of the session. Only the hub's variables go in, so the
 # single-user server can register with the hub and nothing else of the node leaks.
-envfile=$(mktemp)
-trap 'rm -f "$envfile"' EXIT
-env | grep -E '^(JUPYTERHUB_|JPY_)' >"$envfile"
-apptainer exec --containall --cleanenv --env-file "$envfile" /srv/exec/images/ide-{{ide}}.sif {{cmd}}
+# APPTAINERENV_<name> survives --cleanenv as <name>; an --env-file would be evaluated as shell,
+# and values like ["access:servers!user=ana"] break it (CI, 2026-11-25).
+for var in $(compgen -e | grep -E '^(JUPYTERHUB_|JPY_)'); do
+  export "APPTAINERENV_${var}=${!var}"
+done
+apptainer exec --containall --cleanenv /srv/exec/images/ide-{{ide}}.sif {{cmd}}
 {{epilogue}}
 """
 # The IDE listens on the node's network so the hub's proxy reaches it at exec-node:<port>.
