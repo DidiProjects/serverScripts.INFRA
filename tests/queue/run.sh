@@ -177,11 +177,11 @@ for _ in $(seq 1 30); do
 done
 [ "$st" = RUNNING ] || fail "AI batch not running ($st)"
 
+compose exec -T slurmctld scontrol setdebug debug2
 session=$(submit --partition=ide --cpus-per-task=1 --mem=64M --wrap 'sleep 2')
 if [ "$(wait_job "$session")" != COMPLETED ]; then
-  compose exec -T slurmctld sh -c "scontrol show job $session $batch; scontrol show config | grep -i preempt; \
-    sacctmgr -n -P show qos format=Name,Priority,Preempt,PreemptMode,GraceTime; \
-    sacctmgr -n -P show assoc format=Account,User,QOS,DefaultQOS" >&2 || true
+  for j in "$session" "$batch"; do compose exec -T slurmctld scontrol show job "$j" >&2 || true; done
+  compose exec -T slurmctld sh -c "grep -iE 'preempt|JobId=$session' /var/log/slurm/slurmctld.log | tail -40" >&2 || true
   fail "session did not run while the batch held the node"
 fi
 
