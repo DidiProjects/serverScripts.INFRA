@@ -17,6 +17,7 @@ image=${1:-serverscripts-slurm:dev}
 # the whole stack.
 sssd_image=${SSSD_IMAGE:-}
 hub_image=${JUPYTERHUB_IMAGE:-serverscripts-jupyterhub:dev}
+ide_jupyter_image=${IDE_JUPYTER_IMAGE:-serverscripts-ide-jupyter:dev}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 deploy=$(cd "$here/../../deploy" && pwd)
 work=$(mktemp -d)
@@ -41,7 +42,11 @@ cleanup() {
 trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-mkdir -p "$work/exec/secrets"
+mkdir -p "$work/exec/secrets" "$work/exec/images"
+# The IDE image becomes the .sif sessions run, built with the Apptainer in the slurm image.
+docker save -o "$work/ide-jupyter.tar" "$ide_jupyter_image"
+docker run --rm --entrypoint apptainer -v "$work:/w" "$image"   build --force /w/exec/images/ide-jupyter.sif docker-archive:///w/ide-jupyter.tar >/dev/null
+rm -f "$work/ide-jupyter.tar"
 head -c 1024 /dev/urandom >"$work/exec/secrets/munge.key"
 head -c 24 /dev/urandom | base64 >"$work/exec/secrets/mariadb.password"
 head -c 32 /dev/urandom >"$work/exec/secrets/jwt_hs256.key"
@@ -59,6 +64,7 @@ SLURM_IMAGE=$image
 SSSD_IMAGE=$sssd_image
 JUPYTERHUB_IMAGE=$hub_image
 HUB_AUTHENTICATOR=null
+HUB_JOB_OUTPUT=/tmp/sess-%j.log
 NODE_CPUS=2
 NODE_MEMORY_MB=1024
 LDAP_URI=ldap://ldap-outpost
@@ -363,7 +369,7 @@ reply=$(hub POST /users/ana)
 case "${reply%% *}" in 201|409) ;; *) fail "creating ana in the hub: $reply" ;; esac
 
 # Anything that would reach the batch script unchecked is refused before Slurm sees it.
-reply=$(hub POST /users/ana/servers/teste '{"cpus": 1, "hours": 1, "qos": "normal", "account": "proj-teste; touch /tmp/pwned"}')
+reply=$(hub POST /users/ana/servers/teste '{"ide": "jupyter", "cpus": 1, "hours": 1, "qos": "normal", "account": "proj-teste; touch /tmp/pwned"}')
 [ "${reply%% *}" != 201 ] && [ "${reply%% *}" != 202 ] || fail "hub accepted a malformed account: $reply"
 hub DELETE /users/ana/servers/teste >/dev/null
 [ -z "$(compose exec -T slurmctld squeue -h -u ana -n sess-ana)" ] || fail "a malformed request reached Slurm"
@@ -371,11 +377,11 @@ echo "ok: malformed user_options refused before Slurm"
 
 # Until 2.2 puts the IDE in the job, the job ends at once and the hub answers 500 ("batch job
 # has disappeared"); what is checked here is the job Slurm received.
-reply=$(hub POST /users/ana/servers/teste '{"cpus": 1, "memory_mb": 4096, "hours": 1, "qos": "normal", "account": "proj-teste"}')
+reply=$(hub POST /users/ana/servers/teste '{"ide": "jupyter", "cpus": 1, "memory_mb": 4096, "hours": 1, "qos": "normal", "account": "proj-teste"}')
 [ "${reply%% *}" != 201 ] && [ "${reply%% *}" != 202 ] || fail "hub accepted a memory option: $reply"
 hub DELETE /users/ana/servers/teste >/dev/null
 echo "ok: sessions ask for cores; a memory option is refused"
-hub POST /users/ana/servers/teste '{"cpus": 1, "hours": 1, "qos": "normal", "account": "proj-teste"}' >/dev/null
+hub POST /users/ana/servers/teste '{"ide": "jupyter", "cpus": 1, "hours": 1, "qos": "normal", "account": "proj-teste"}' >/dev/null
 job=""
 for _ in $(seq 1 60); do
   job=$(compose exec -T slurmctld sacct -n -X -P -u ana --name=sess-ana -o User,Partition,ReqCPUS,ReqMem,Account,QOS 2>/dev/null | tail -1)
@@ -385,6 +391,31 @@ done
 # One core carries NODE_MEMORY_MB / NODE_CPUS = 512 MB in this stack.
 [ "$job" = "ana|ide|1|512M|proj-teste|normal" ] || fail "hub's job is '$job'"
 echo "ok: the hub turned a named server into a Slurm job as ana ($job)"
+
+# 8. The IDE (roadmap 2.2-2.3): JupyterLab starts inside the job through Apptainer, registers with
+# the hub, and the hub's proxy reaches it. The check stops at the door: without ana's own login
+# the IDE answers 403, which proves it is there without the API ever holding a key to it.
+ready=""
+for _ in $(seq 1 90); do
+  # ana has only this server, so any ready flag in her model is this one's.
+  ready=$(hub GET /users/ana | grep -oE '"ready": *(true|false)' | head -1 | grep -oE '(true|false)$' || true)
+  [ "$ready" = true ] && break
+  sleep 2
+done
+if [ "$ready" != true ]; then
+  compose exec -T slurmctld sh -c 'squeue -a; sacct -a -X -o JobID,User,State,ExitCode | tail -5' >&2 || true
+  compose exec -T slurmd sh -c 'tail -n 40 /tmp/sess-*.log' >&2 || true
+  # The same Apptainer call the job makes, as ana on the node, with its errors visible.
+  ana_uid=$(compose exec -T slurmd id -u ana)
+  compose exec -T -u "$ana_uid" slurmd apptainer exec --containall --cleanenv \
+    /srv/exec/images/ide-jupyter.sif sh -c 'id; which jupyterhub-singleuser batchspawner-singleuser' >&2 || true
+  fail "ana's JupyterLab never became ready"
+fi
+code=$(compose exec -T slurmctld curl -s -o /dev/null -w '%{http_code}' http://jupyterhub:8000/user/ana/teste/api/status)
+[ "$code" = 403 ] || fail "IDE through the proxy answered $code, expected 403 without ana's login"
+who=$(compose exec -T slurmd ps -o user= -C jupyterhub-singleuser 2>/dev/null | head -1 || true)
+[ -z "$who" ] || [ "$who" = ana ] || fail "the IDE runs as '$who'"
+echo "ok: JupyterLab runs in ana's job and answers through the hub's proxy"
 hub DELETE /users/ana/servers/teste >/dev/null
 
 echo "queue: all checks passed"

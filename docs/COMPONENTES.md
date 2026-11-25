@@ -101,9 +101,13 @@ papéis.
 - `SelectType=select/cons_tres`, `cgroup.conf` com `ConstrainCores`, `ConstrainRAMSpace`;
 - `AuthAltTypes=auth/jwt` com a chave em segredo; `munge` para o tráfego interno.
 
-**`slurmd` (exceção de privilégios):** precisa de cgroups v2 delegados, `/dev/fuse` e
-`SYS_ADMIN` (gocryptfs e Apptainer), `NET_ADMIN` no próprio namespace (nftables das sessões).
-Compensações: não tem portas expostas, fica numa rede interna, e a VM isola do resto do servidor.
+**`slurmd` (exceção de privilégios): container `privileged`.** É o nó de execução, que num
+cluster comum roda como root direto na máquina: precisa de cgroups v2 delegados, nftables por
+usuário, o iniciador setuid do Apptainer (namespaces de montagem e dispositivos `loop` para o
+`.sif`) e `/dev/fuse` (gocryptfs). Medido no CI (PR 2.2): com só `SYS_ADMIN`/`NET_ADMIN`, o
+Apptainer não cria o container da sessão. Compensações: não tem portas expostas, fica numa rede
+interna, as sessões rodam isoladas pelo Apptainer como a pessoa, e a VM isola do resto do
+servidor.
 O prólogo e o epílogo (`deploy/config/slurm/prolog.sh`, `epilog.sh`) são os únicos scripts que
 rodam como root por sessão.
 

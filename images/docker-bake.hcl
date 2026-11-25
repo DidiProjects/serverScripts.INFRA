@@ -13,7 +13,7 @@ variable "TAG" {
 }
 
 group "default" {
-  targets = ["slurm", "sssd", "jupyterhub"]
+  targets = ["slurm", "sssd", "jupyterhub", "ide-jupyter"]
 }
 
 target "slurm" {
@@ -30,4 +30,9 @@ target "jupyterhub" {
   context  = "images/jupyterhub"
   contexts = { slurm = "target:slurm" }
   tags     = ["${REGISTRY}/serverscripts-jupyterhub:${TAG}"]
+}
+
+target "ide-jupyter" {
+  context = "images/ide-jupyter"
+  tags    = ["${REGISTRY}/serverscripts-ide-jupyter:${TAG}"]
 }

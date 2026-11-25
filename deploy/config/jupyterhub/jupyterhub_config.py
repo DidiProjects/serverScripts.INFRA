@@ -58,6 +58,8 @@ else:
 # user_options come from the scripts-api, but they end up in a batch script: every value is
 # checked against a strict shape here, so nothing reaching the hub can inject shell.
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+# IDEs with an image in /srv/exec/images (ide-<name>.sif); rstudio and vscode join in later PRs.
+_IDES = {"jupyter"}
 _TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$")
 
 
@@ -82,9 +84,14 @@ class ExecSpawner(SlurmSpawner):
 
     # batchspawner hands every req_* trait to the template; begin is ours (scheduled start).
     req_begin = Unicode("", help="Slurm --begin for a scheduled session").tag(config=True)
+    req_ide = Unicode("", help="IDE image name: /srv/exec/images/ide-<ide>.sif").tag(config=True)
+    req_output = Unicode("/dev/null", help="Slurm --output of the session job").tag(config=True)
 
     async def start(self):
         o = self.user_options or {}
+        if o.get("ide") not in _IDES:
+            raise ValueError(f"user_options.ide must be one of {sorted(_IDES)}")
+        self.req_ide = o["ide"]
         self.req_partition = "ide"
         self.req_nprocs = str(_int(o, "cpus", 1, 64))
         # No memory option: each core carries a fixed share, set by the partition (decision 12.22).
@@ -112,15 +119,29 @@ c.ExecSpawner.batch_script = """#!/bin/bash
 #SBATCH --cpus-per-task={{nprocs}}
 #SBATCH --time={{runtime}}
 #SBATCH --job-name=sess-{{username}}
-#SBATCH --output=/dev/null
+#SBATCH --output={{output}}
+#SBATCH --chdir=/tmp
 {% if reservation %}#SBATCH --reservation={{reservation}}
 {% endif %}{% if begin %}#SBATCH --begin={{begin}}
 {% endif %}
 set -euo pipefail
 {{prologue}}
-{{cmd}}
+# The IDE runs in its image through Apptainer: --containall keeps the node's filesystem, /srv,
+# /run/munge and the Slurm binaries out of the session. Only the hub's variables go in, so the
+# single-user server can register with the hub and nothing else of the node leaks.
+# APPTAINERENV_<name> survives --cleanenv as <name>; an --env-file would be evaluated as shell,
+# and values like ["access:servers!user=ana"] break it (CI, 2026-11-25).
+for var in $(compgen -e | grep -E '^(JUPYTERHUB_|JPY_)'); do
+  export "APPTAINERENV_${var}=${!var}"
+done
+apptainer exec --containall --cleanenv /srv/exec/images/ide-{{ide}}.sif {{cmd}}
 {{epilogue}}
 """
+# The IDE listens on the node's network so the hub's proxy reaches it at exec-node:<port>.
+c.ExecSpawner.ip = "0.0.0.0"
+# IDE logs can carry file names, which the platform never keeps: the job's output is discarded.
+# Only the test stack points it at a file on the node to diagnose a session that fails to start.
+c.ExecSpawner.req_output = os.environ.get("HUB_JOB_OUTPUT", "/dev/null")
 c.ExecSpawner.req_prologue = ""
 c.ExecSpawner.req_epilogue = ""
 # A scheduled session may wait for its reservation; the API, not the hub, decides when to give up.

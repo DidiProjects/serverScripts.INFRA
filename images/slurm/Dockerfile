@@ -39,6 +39,11 @@ FROM ${UBUNTU}
 
 ARG APPTAINER_VERSION=1.5.5
 ARG APPTAINER_SHA256=25095d3711504b3e8657dbb2e172ef8db9db43c4503d940c9c36b105db8dce77
+# Setuid starter: unprivileged Apptainer needs user namespaces, which Docker's seccomp and Ubuntu
+# 24.04's AppArmor deny (CI, 2026-11-25: "Failed to create container process: Operation not
+# permitted"). The setuid starter is the standard HPC setup; slurmd already holds SYS_ADMIN and
+# the VM is the security boundary.
+ARG APPTAINER_SUID_SHA256=d9dd6b26540f200f394465bf870dcf7c3a392effa57d5786f8682cde2dafa493
 
 LABEL org.opencontainers.image.source=https://github.com/DidiProjects/serverScripts.INFRA
 
@@ -52,13 +57,15 @@ RUN groupadd --system --gid 990 slurm && useradd --system --uid 990 --gid slurm 
 # hadolint ignore=DL3008
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates curl gettext-base munge libmunge2 libjwt2 libjson-c5 libhttp-parser2.9 libyaml-0-2 \
+      ca-certificates curl gettext-base tzdata munge libmunge2 libjwt2 libjson-c5 libhttp-parser2.9 libyaml-0-2 \
       libmariadb3 libdbus-1-3 libhwloc15 libnuma1 liblz4-1 libbpf1 nftables libnss-sss \
- && curl -fsSL -o /tmp/apptainer.deb \
-      "https://github.com/apptainer/apptainer/releases/download/v${APPTAINER_VERSION}/apptainer_${APPTAINER_VERSION}_amd64.deb" \
+ && base="https://github.com/apptainer/apptainer/releases/download/v${APPTAINER_VERSION}" \
+ && curl -fsSL -o /tmp/apptainer.deb "$base/apptainer_${APPTAINER_VERSION}_amd64.deb" \
+ && curl -fsSL -o /tmp/apptainer-suid.deb "$base/apptainer-suid_${APPTAINER_VERSION}_amd64.deb" \
  && echo "${APPTAINER_SHA256}  /tmp/apptainer.deb" | sha256sum -c - \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /tmp/apptainer.deb \
- && rm -rf /tmp/apptainer.deb /var/lib/apt/lists/*
+ && echo "${APPTAINER_SUID_SHA256}  /tmp/apptainer-suid.deb" | sha256sum -c - \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /tmp/apptainer.deb /tmp/apptainer-suid.deb \
+ && rm -rf /tmp/apptainer*.deb /var/lib/apt/lists/*
 
 COPY --from=build /out/ /
 
