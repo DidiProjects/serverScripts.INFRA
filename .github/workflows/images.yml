@@ -1,0 +1,79 @@
+name: Images
+
+# Every directory under images/ with a Dockerfile is one image. PRs build, smoke-test and scan
+# them; main also publishes ghcr.io/didiprojects/serverscripts-<name>:<sha>, the tag that
+# deploy/.env pins. Nothing is ever built on the server.
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths: ["images/**", ".github/workflows/images.yml"]
+  push:
+    branches: [develop, main]
+    paths: ["images/**", ".github/workflows/images.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.list.outputs.images }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: |
+          images=$(find images -mindepth 2 -maxdepth 2 -name Dockerfile -printf '%h\n' \
+                   | xargs -n1 basename | sort | jq -Rcs 'split("\n") | map(select(length > 0))')
+          echo "images=$images" >>"$GITHUB_OUTPUT"
+
+  image:
+    needs: list
+    if: needs.list.outputs.images != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJson(needs.list.outputs.images) }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/didiprojects/serverscripts-${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: images/${{ matrix.name }}
+          load: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+
+      # Each image may ship a smoke test that runs against the built tag.
+      - name: Smoke test
+        run: |
+          if [ -x "images/${{ matrix.name }}/smoke.sh" ]; then
+            "images/${{ matrix.name }}/smoke.sh" "$IMAGE:$GITHUB_SHA"
+          fi
+
+      # A fixable critical vulnerability fails the job, so it is never published.
+      - name: Scan
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.1 \
+            image --exit-code 1 --severity CRITICAL --ignore-unfixed --no-progress "$IMAGE:$GITHUB_SHA"
+
+      - name: Publish
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA"
