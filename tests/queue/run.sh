@@ -99,8 +99,10 @@ done
 echo "ok: node idle"
 
 submit() { # args for sbatch; prints the job id
-  local who=${AS:-ana}
-  compose exec -T -u "$who" -w "/home/$who" slurmd sbatch --parsable "$@"
+  local who=${AS:-ana} uid
+  # docker exec -u resolves names from /etc/passwd only, not through sssd: pass the uid.
+  uid=$(compose exec -T slurmd id -u "$who")
+  compose exec -T -u "$uid" -w "/home/$who" slurmd sbatch --parsable "$@"
 }
 wait_job() { # id -> final state
   local id=$1 st
