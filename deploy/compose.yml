@@ -152,6 +152,8 @@ services:
     security_opt: ["apparmor=unconfined"]
     volumes:
       - ${EXEC_ROOT}/slurm/d-spool:/var/spool/slurmd
+      # IDE images (.sif), read-only for the sessions.
+      - ${EXEC_ROOT}/images:/srv/exec/images:ro
       - sss_pipes:/var/lib/sss/pipes
       - sss_mc:/var/lib/sss/mc:ro
       - ${EXEC_ROOT}/slurm-logs:/var/log/slurm

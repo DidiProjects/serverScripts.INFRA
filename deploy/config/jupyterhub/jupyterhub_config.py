@@ -58,6 +58,8 @@ else:
 # user_options come from the scripts-api, but they end up in a batch script: every value is
 # checked against a strict shape here, so nothing reaching the hub can inject shell.
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+# IDEs with an image in /srv/exec/images (ide-<name>.sif); rstudio and vscode join in later PRs.
+_IDES = {"jupyter"}
 _TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$")
 
 
@@ -82,9 +84,13 @@ class ExecSpawner(SlurmSpawner):
 
     # batchspawner hands every req_* trait to the template; begin is ours (scheduled start).
     req_begin = Unicode("", help="Slurm --begin for a scheduled session").tag(config=True)
+    req_ide = Unicode("", help="IDE image name: /srv/exec/images/ide-<ide>.sif").tag(config=True)
 
     async def start(self):
         o = self.user_options or {}
+        if o.get("ide") not in _IDES:
+            raise ValueError(f"user_options.ide must be one of {sorted(_IDES)}")
+        self.req_ide = o["ide"]
         self.req_partition = "ide"
         self.req_nprocs = str(_int(o, "cpus", 1, 64))
         # No memory option: each core carries a fixed share, set by the partition (decision 12.22).
@@ -118,9 +124,17 @@ c.ExecSpawner.batch_script = """#!/bin/bash
 {% endif %}
 set -euo pipefail
 {{prologue}}
-{{cmd}}
+# The IDE runs in its image through Apptainer: --containall keeps the node's filesystem, /srv,
+# /run/munge and the Slurm binaries out of the session. Only the hub's variables go in, so the
+# single-user server can register with the hub and nothing else of the node leaks.
+envfile=$(mktemp)
+trap 'rm -f "$envfile"' EXIT
+env | grep -E '^(JUPYTERHUB_|JPY_)' >"$envfile"
+apptainer exec --containall --cleanenv --env-file "$envfile" /srv/exec/images/ide-{{ide}}.sif {{cmd}}
 {{epilogue}}
 """
+# The IDE listens on the node's network so the hub's proxy reaches it at exec-node:<port>.
+c.ExecSpawner.ip = "0.0.0.0"
 c.ExecSpawner.req_prologue = ""
 c.ExecSpawner.req_epilogue = ""
 # A scheduled session may wait for its reservation; the API, not the hub, decides when to give up.

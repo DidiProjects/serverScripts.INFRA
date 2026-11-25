@@ -41,7 +41,7 @@ jobs:
     env:
       REGISTRY: ghcr.io/didiprojects
       TAG: ${{ github.sha }}
-      IMAGES: slurm sssd jupyterhub
+      IMAGES: slurm sssd jupyterhub ide-jupyter
     steps:
       - uses: actions/checkout@v4
 
@@ -71,6 +71,7 @@ jobs:
         env:
           SSSD_IMAGE: ${{ env.REGISTRY }}/serverscripts-sssd:${{ env.TAG }}
           JUPYTERHUB_IMAGE: ${{ env.REGISTRY }}/serverscripts-jupyterhub:${{ env.TAG }}
+          IDE_JUPYTER_IMAGE: ${{ env.REGISTRY }}/serverscripts-ide-jupyter:${{ env.TAG }}
         run: tests/queue/run.sh "$REGISTRY/serverscripts-slurm:$TAG"
 
       # A fixable critical vulnerability fails the job, so it is never published.
