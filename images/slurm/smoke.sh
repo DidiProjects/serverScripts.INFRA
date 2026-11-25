@@ -28,6 +28,9 @@ done
 [ "$missing" = 0 ] || exit 1
 slurmctld -V
 apptainer --version
+# Sessions need the setuid starter: user namespaces are denied inside the container.
+starter=$(find / -xdev -name starter-suid -perm -4000 2>/dev/null | head -1)
+[ -n "$starter" ] || { echo "apptainer setuid starter missing"; exit 1; }
 id slurm
 '
 echo "smoke: $image ok"
