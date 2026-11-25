@@ -61,12 +61,21 @@ qemu-img resize "$SYS_DISK_PATH" "${SYS_DISK_GB}G"
 mkdir -p "$(dirname "$DATA_DISK_PATH")"
 qemu-img create -f qcow2 "$DATA_DISK_PATH" "${DATA_DISK_GB}G"
 
+# Older osinfo databases (Debian 12's) do not know Ubuntu 24.04; the generic profile gives the
+# same virtio devices.
+os_variant=linux2022
+virt-install --osinfo list 2>/dev/null | grep -qE '(^|[ ,])ubuntu24\.04(,|$)' && os_variant=ubuntu24.04
+
 user_data=$(mktemp)
 trap 'rm -f "$user_data"' EXIT
 pubkey=$(head -n1 "$SSH_PUBKEY_FILE")
 sed -e "s|@ADMIN_USER@|$VM_ADMIN_USER|g" -e "s|@SSH_PUBKEY@|$pubkey|g" -e "s|@HOSTNAME@|$VM_NAME|g" \
   "$here/cloud-init.yaml" >"$user_data"
 
+# Free page reporting: memory the VM frees (an ended session) goes back to the host within
+# seconds, so an idle VM holds only what its services use. It does not make overcommit safe:
+# VM_MEMORY_MB is what Slurm promises to sessions, and the host must really have it.
+#
 # The data disk carries a fixed serial so the VM finds it at /dev/disk/by-id/virtio-exec-data
 # whatever order the kernel enumerates the disks in.
 virt-install \
@@ -74,12 +83,14 @@ virt-install \
   --vcpus "$VM_VCPUS" \
   --memory "$VM_MEMORY_MB" \
   --cpu host-passthrough \
-  --os-variant ubuntu24.04 \
+  --osinfo "$os_variant" \
   --import \
   --disk "path=$SYS_DISK_PATH,format=qcow2,bus=virtio" \
   --disk "path=$DATA_DISK_PATH,format=qcow2,bus=virtio,serial=exec-data" \
   --network "network=$LIBVIRT_NETWORK,model=virtio" \
   --cloud-init "user-data=$user_data" \
+  --memballoon model=virtio \
+  --xml ./devices/memballoon/@freePageReporting=on \
   --graphics none \
   --noautoconsole
 
