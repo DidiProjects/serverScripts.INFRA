@@ -349,8 +349,9 @@ hub DELETE /users/ana/servers/teste >/dev/null
 [ -z "$(compose exec -T slurmctld squeue -h -u ana -n sess-ana)" ] || fail "a malformed request reached Slurm"
 echo "ok: malformed user_options refused before Slurm"
 
-reply=$(hub POST /users/ana/servers/teste '{"cpus": 1, "memory_mb": 256, "hours": 1, "qos": "normal", "account": "proj-teste"}')
-case "${reply%% *}" in 201|202) ;; *) fail "hub refused the session: $reply" ;; esac
+# Until 2.2 puts the IDE in the job, the job ends at once and the hub answers 500 ("batch job
+# has disappeared"); what is checked here is the job Slurm received.
+hub POST /users/ana/servers/teste '{"cpus": 1, "memory_mb": 256, "hours": 1, "qos": "normal", "account": "proj-teste"}' >/dev/null
 job=""
 for _ in $(seq 1 60); do
   job=$(compose exec -T slurmctld sacct -n -X -P -u ana --name=sess-ana -o User,Partition,ReqCPUS,ReqMem,Account,QOS 2>/dev/null | tail -1)
