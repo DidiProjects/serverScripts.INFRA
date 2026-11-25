@@ -284,4 +284,14 @@ compose exec -T slurmctld scancel -u bia >/dev/null 2>&1 || true
 compose exec -T slurmctld scancel -u ana >/dev/null 2>&1 || true
 delete_resv sess-ana-2
 
+# Probe, reported only: does this Slurm accept memory as a reserved resource?
+start=$(( $(date +%s) + 600 ))
+resv='{"name": "sess-ana-3", "users": ["ana"], "node_list": "exec-node",
+  "tres": [{"type": "cpu", "count": 1}, {"type": "mem", "count": 256}],
+  "start_time": {"set": true, "number": '"$start"'}, "duration": {"set": true, "number": 10}}'
+reply=$(REST_USER=scripts-api TOKEN=$op_token rest POST /slurm/v0.0.45/reservation "$resv")
+echo "info: reservation with tres mem: HTTP ${reply%% *}; $(compose exec -T slurmctld scontrol show reservation sess-ana-3 -o 2>&1 | grep -oE 'TRES=[^ ]*|not found' | head -1)"
+echo "info: reply $(tr -d '\n' <<<"${reply#* }" | grep -oE '"(error|description)": *"[^"]*"' | head -3 | tr '\n' ' ')"
+compose exec -T slurmctld scontrol delete reservation=sess-ana-3 >/dev/null 2>&1 || true
+
 echo "queue: all checks passed"
