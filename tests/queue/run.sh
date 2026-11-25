@@ -178,7 +178,12 @@ done
 [ "$st" = RUNNING ] || fail "AI batch not running ($st)"
 
 session=$(submit --partition=ide --cpus-per-task=1 --mem=64M --wrap 'sleep 2')
-[ "$(wait_job "$session")" = COMPLETED ] || fail "session did not run while the batch held the node"
+if [ "$(wait_job "$session")" != COMPLETED ]; then
+  compose exec -T slurmctld sh -c "scontrol show job $session $batch; scontrol show config | grep -i preempt; \
+    sacctmgr -n -P show qos format=Name,Priority,Preempt,PreemptMode,GraceTime; \
+    sacctmgr -n -P show assoc format=Account,User,QOS,DefaultQOS" >&2 || true
+  fail "session did not run while the batch held the node"
+fi
 
 info=$(compose exec -T slurmctld scontrol show job "$batch" -o)
 grep -qE 'Restarts=[1-9]' <<<"$info" || fail "AI batch was not requeued: $info"
