@@ -216,6 +216,15 @@ sleep 5
 compose exec -T slurmctld scancel "$first" "$second"
 echo "ok: an alta session waits instead of preempting a running session"
 
+# A reservation with jobs still ending cannot be deleted; retry until they are gone.
+delete_resv() {
+  for _ in $(seq 1 30); do
+    compose exec -T slurmctld scontrol delete reservation="$1" >/dev/null 2>&1 && return
+    sleep 1
+  done
+  fail "reservation $1 could not be deleted"
+}
+
 # 6. Scheduled sessions (plan 5.2): the scripts-api, as its operator identity, reserves cores for
 # one person; at the start time the session runs even with the queue full of someone else's work.
 compose exec -T slurmctld sacctmgr -i add account proj-bia Description=test Organization=exec >/dev/null
@@ -256,7 +265,8 @@ done
   || fail "session started at $started, reservation at $start"
 echo "ok: the scheduled session started on time ($(( started - start )) s after the reservation) with the queue full"
 compose exec -T slurmctld scancel -u bia
-compose exec -T slurmctld scontrol delete reservation=sess-ana-1
+compose exec -T slurmctld scancel -u ana
+delete_resv sess-ana-1
 
 # Probe, reported only: Slurm reserves cores, not memory. Can another person's job on the free
 # core take the memory the reserved session will need?
@@ -270,7 +280,8 @@ session=$(submit --reservation=sess-ana-2 --cpus-per-task=1 --mem=256M --time=5 
 sleep $(( start - $(date +%s) + 20 ))
 st=$(compose exec -T slurmctld squeue -h -j "$session" -o '%T %r')
 echo "info: reserved session with another job holding the node's memory: ${st:-finished}"
-compose exec -T slurmctld scancel -u bia -u ana >/dev/null 2>&1 || true
-compose exec -T slurmctld scontrol delete reservation=sess-ana-2
+compose exec -T slurmctld scancel -u bia >/dev/null 2>&1 || true
+compose exec -T slurmctld scancel -u ana >/dev/null 2>&1 || true
+delete_resv sess-ana-2
 
 echo "queue: all checks passed"
