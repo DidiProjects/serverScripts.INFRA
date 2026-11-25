@@ -74,7 +74,7 @@ Legenda de privilégios: **nenhum** = usuário não root, sistema de arquivos so
 - **Imagem:** própria (`images/sssd/`), Ubuntu + `sssd-ldap`.
 - **Faz:** lê o LDAP do outpost e serve `nss`/`pam` pelo socket em `/var/lib/sss/pipes`,
   compartilhado com `slurm*`, `jupyterhub` e `storage-gateway`.
-- **Config:** `deploy/config/sssd.conf.tmpl` com filtro de grupos `exec:proj:*` e cache curto (60 s)
+- **Config:** `deploy/config/sssd.conf.tmpl` com filtro de grupos `exec-proj-*` e cache curto (60 s)
   para membros novos aparecerem rápido.
 
 ---

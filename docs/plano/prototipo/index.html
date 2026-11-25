@@ -443,7 +443,7 @@ function viewFiles() {
         <dl class="kv"><dt>Tipo</dt><dd>${p.team ? `Equipe · ${p.members} pessoas` : 'Individual'}</dd><dt>Você é</dt><dd>${p.role}</dd><dt>Espaço</dt><dd class="num">${p.disk} de ${p.quota}</dd><dt>Último uso</dt><dd>${p.last}</dd></dl>
         <div class="bar"><i style="width:9%"></i></div>
         <a class="btn" href="#nova-sessao">Abrir este projeto num IDE</a>
-        ${note('Espaço: storage-gateway. Membros: grupo exec:proj:&lt;slug&gt; no authentik.')}
+        ${note('Espaço: storage-gateway. Membros: grupo exec-proj-&lt;slug&gt; no authentik.')}
       </div>
       <div class="card flat stack" style="gap:8px"><h3>O que não aparece aqui</h3><p class="small">Para ver o conteúdo de um arquivo, abra o projeto numa sessão de IDE. O IDE roda no servidor e mostra os dados só dentro da sessão.</p></div>
     </div>

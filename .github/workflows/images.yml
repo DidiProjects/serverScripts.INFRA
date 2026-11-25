@@ -11,7 +11,9 @@ on:
       - "images/**"
       - "deploy/compose.yml"
       - "deploy/config/slurm/**"
+      - "deploy/config/sssd.conf.tmpl"
       - "tests/queue/**"
+      - "tests/ldap/**"
       - ".github/workflows/images.yml"
   push:
     branches: [develop, main]
@@ -19,7 +21,9 @@ on:
       - "images/**"
       - "deploy/compose.yml"
       - "deploy/config/slurm/**"
+      - "deploy/config/sssd.conf.tmpl"
       - "tests/queue/**"
+      - "tests/ldap/**"
       - ".github/workflows/images.yml"
 
 permissions:
