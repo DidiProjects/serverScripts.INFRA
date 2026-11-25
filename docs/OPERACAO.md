@@ -1,7 +1,7 @@
 # serverScripts.INFRA: operação
 
-Como instalar, manter e consertar a plataforma. Os comandos são o desenho do que os scripts vão
-fazer; as versões finais saem junto com eles.
+Como instalar, manter e consertar a plataforma. Os passos 1 a 3 da instalação e o reboot foram
+feitos de verdade em 2026-11-25; o restante é o desenho do que os próximos scripts vão fazer.
 
 Quem opera precisa de: acesso SSH ao servidor e à VM (pelo Tailscale), a frase do LUKS, o acesso de
 admin no authentik e no Pangolin. **Root na VM é separado do papel de admin da plataforma** e cada
@@ -11,37 +11,60 @@ acesso a ele fica registrado (plano, decisão 12.18).
 
 ## 1. Instalação do zero
 
-1. **No servidor físico:** criar a VM com o `cloud-init`:
+O código chega ao servidor e à VM sempre pelo repositório: `git clone` na primeira vez, `git pull`
+nas seguintes. Nada é construído no servidor.
+
+1. **No servidor físico:** trazer o repositório e criar a VM.
    ```bash
-   virt-install --name exec --vcpus 24 --memory 112640 \
-     --disk size=60,path=/var/lib/libvirt/images/exec-sys.qcow2 \
-     --disk size=<dados>,path=/mnt/storage/exec-data.qcow2 \
-     --cloud-init user-data=infra/cloud-init.yaml --os-variant ubuntu24.04 --import ...
+   git clone https://github.com/DidiProjects/serverScripts.INFRA.git ~/projects/serverScripts.INFRA
+   sudo virsh net-list --all       # a rede "default" precisa estar ativa
+   sudo SSH_PUBKEY_FILE=~/.ssh/id_ed25519.pub ~/projects/serverScripts.INFRA/infra/create-vm.sh
+   sudo virsh domifaddr exec --source lease
    ```
-2. **Na VM:** `sudo infra/bootstrap.sh`
-   - formata o disco de dados com LUKS (pede a frase duas vezes) e XFS com cotas de projeto;
-   - instala Docker e o plugin Compose, liga cgroups v2;
-   - cria `/srv/exec` e `/srv/exec/secrets` (0700);
-   - instala o Tailscale para acesso de administração.
-3. **Segredos:** criar cada arquivo listado no `ARQUITETURA.md`, seção 6, em
+   - `create-vm.sh` baixa a imagem do Ubuntu 24.04 e confere o SHA256, cria o disco de sistema
+     (60 GB, SSD) e o de dados (300 GB, HDD) e liga a VM. Tamanhos e caminhos vêm do ambiente
+     (`VM_VCPUS`, `VM_MEMORY_MB`, `DATA_DISK_GB`...; padrões da decisão 12.20).
+   - Não recria nada: se a VM existe, sai; se sobrou um disco de uma instalação anterior, para.
+   - **O primeiro reboot de dentro da VM a desliga** (configuração de instalação do
+     `virt-install`). Basta `sudo virsh start exec`; daí em diante reinicia normalmente.
+2. **Levar os scripts para a VM**, a partir do clone do servidor (a VM não tem acesso ao GitHub):
+   ```bash
+   ssh ops@<ip> mkdir -p exec-infra
+   scp -r ~/projects/serverScripts.INFRA/{infra,deploy} ops@<ip>:~/exec-infra/
+   ```
+3. **Na VM:**
+   ```bash
+   cloud-init status --wait            # o primeiro boot ainda instala pacotes
+   sudo ~/exec-infra/infra/bootstrap.sh
+   df -h /srv/exec && ls /srv/exec
+   ```
+   - instala swap, Docker e Tailscale;
+   - formata o disco de dados com LUKS2: digitar **`YES` em maiúsculas**, depois a frase duas vezes
+     e mais uma para abrir. A frase é criada nesse momento: gerar no gerenciador de senhas e salvar
+     **antes** de usar; sem ela os dados não se recuperam;
+   - cria o XFS com cotas de projeto e a estrutura de `/srv/exec`;
+   - deixa o Docker desligado no boot: ele só sobe pelo `unlock.sh`.
+   Pode ser rodado de novo: cada passo confere antes de agir, e um disco que já tenha qualquer
+   assinatura nunca é formatado.
+4. **Segredos:** criar cada arquivo listado no `ARQUITETURA.md`, seção 6, em
    `/srv/exec/secrets/`. Nenhum é colado em chat, issue ou commit.
-4. **authentik:** provedor OIDC `serverscripts` (pessoas), provedor de serviços (client
+5. **authentik:** provedor OIDC `serverscripts` (pessoas), provedor de serviços (client
    credentials), provedor LDAP + outpost, grupo `serverscripts:admin`.
-5. **Pangolin:** Resource TCP no subdomínio e na porta escolhidos, com o site desta VM.
-6. **Cloudflare:** token restrito à zona, só permissão de DNS.
-7. **Subir:**
-   ```bash
-   cd deploy && cp .env.example .env   # ajustar domínio e versões
-   docker compose --profile control --profile compute --profile ide \
-                  --profile egress --profile edge --profile backup up -d
-   ```
-8. **Conferir:** `docker compose ps` sem `unhealthy`; `tests/e2e/smoke.sh` contra o próprio
+6. **Pangolin:** Resource TCP em `PUBLIC_HOST:PUBLIC_PORT` (do `deploy/.env`), com o site desta VM.
+7. **Cloudflare:** token restrito à zona, só permissão de DNS.
+8. **Subir:** na VM, `cp ~/exec-infra/deploy/.env.example ~/exec-infra/deploy/.env`, ajustar
+   endereço, tamanhos e versões das imagens, e `sudo ~/exec-infra/infra/unlock.sh`, que sobe os
+   perfis de `COMPOSE_PROFILES`.
+9. **Conferir:** `docker compose ps` sem `unhealthy`; `tests/e2e/smoke.sh` contra o próprio
    servidor (abre e encerra uma sessão de teste).
 
 ## 2. Depois de um reboot
 
-1. `ssh exec` (pelo Tailscale) e `sudo infra/unlock.sh`: destrava o LUKS, monta `/srv/exec`,
-   faz o *unseal* do OpenBao (se não for automático) e sobe os perfis.
+1. Do servidor, `ssh ops@<ip>` (ou pelo Tailscale, depois de `sudo tailscale up` na VM), e
+   `sudo ~/exec-infra/infra/unlock.sh`: pede a frase, monta `/srv/exec`, sobe o Docker e os
+   perfis de `COMPOSE_PROFILES` (o *unseal* do OpenBao entra junto, no PR 4.3).
+   Antes disso, `/srv/exec` aparece vazio e `systemctl is-active docker` diz `inactive`: é o
+   esperado.
 2. Sessões que estavam abertas foram encerradas pelo reboot; a API as marca como `failed` e avisa as
    pessoas. Sessões agendadas cujo horário passou durante a parada também são avisadas.
 

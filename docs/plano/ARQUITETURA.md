@@ -267,19 +267,20 @@ Um projeto tem **no máximo uma sessão** pedida, agendada ou aberta por vez, de
 
 ### 5.6.1 Limites padrão (proposta, decisão 12.15)
 
-Valores iniciais para uma VM de ~24 threads e ~110 GB, ajustáveis pelo admin:
+Valores iniciais para a VM de **16 vCPUs e 40 GB** (decisão 12.20), ajustáveis pelo admin. Quando a
+VM crescer na fase 8, os limites de CPU, memória e folga são revistos.
 
 | Limite | Valor | Por quê |
 |---|---|---|
-| Sessão: CPUs | 1 a 12 (padrão 2) | metade da VM no máximo, para uma sessão grande não bloquear todo mundo |
-| Sessão: memória | 4 a 48 GB (padrão 8 GB) | cabe ao lado de um lote de IA (~80 GB) só nas sessões pequenas; acima disso a IA cede |
+| Sessão: CPUs | 1 a 8 (padrão 2) | metade da VM no máximo, para uma sessão grande não bloquear todo mundo |
+| Sessão: memória | 4 a 24 GB (padrão 8 GB) | metade da memória das sessões no máximo, pelo mesmo motivo |
 | Sessão: duração | 1 a 12 h (padrão 4 h) | um dia de trabalho; mais que isso pede uma nova sessão |
 | Mais tempo | +1 h por pedido, até 12 h no total | só se não colidir com reserva ou agendamento |
 | Sessões ao mesmo tempo por pessoa | 2 | de projetos diferentes, já que cada projeto tem uma só |
 | Horas agendadas por pessoa | 40 h por semana | impede que uma pessoa reserve a semana inteira |
 | Antecedência para agendar | de 30 min a 14 dias | 30 min dá tempo à preparação de pacotes |
 | Granularidade dos períodos | 30 min | calendário legível |
-| Folga sempre livre para "assim que possível" | 4 CPUs e 16 GB | quem não agendou sempre tem onde começar |
+| Folga sempre livre para "assim que possível" | 2 CPUs e 8 GB | quem não agendou sempre tem onde começar |
 | Inatividade | 30 min, aviso aos 20 | decisão 12.11 |
 | Preparação de pacotes | 2 CPUs, 4 GB, até 30 min | instalação não precisa de mais; limite evita preparação presa |
 | E-mail de previsão adiantada | ganho de 30 min ou mais | evita e-mail por qualquer minuto |
@@ -528,7 +529,7 @@ Cada fase termina com uma entrega verificável e um PR por bloco coeso.
 
 | Fase | Entrega | Critério de aceite |
 |---|---|---|
-| **0. Fundação** | VM "exec" com LUKS e Docker (~24 threads, ~110 GB); provedor LDAP no authentik; token da Cloudflare restrito à zona (DNS-01 do Caddy); subdomínio e porta do Resource TCP no Pangolin | `bootstrap.sh` sobe a VM do zero; um usuário do authentik aparece no `getent passwd` dentro de um container; o Caddy responde pelo Pangolin com certificado válido |
+| **0. Fundação** | VM "exec" com LUKS e Docker (16 vCPUs, 40 GB, decisão 12.20); provedor LDAP no authentik; token da Cloudflare restrito à zona (DNS-01 do Caddy); subdomínio e porta do Resource TCP no Pangolin | `bootstrap.sh` sobe a VM do zero; um usuário do authentik aparece no `getent passwd` dentro de um container; o Caddy responde pelo Pangolin com certificado válido |
 | **1. Cluster em containers** | Slurm completo no compose com `sssd`; classes `alta`/`normal`/`fundo` com preempção; reservas por pessoa | job como usuário do authentik roda; limite de memória aplicado; reserva de uma pessoa garante o horário com a fila cheia; job `normal` interrompe e devolve um `fundo` |
 | **2. Sessões** | JupyterHub + batchspawner; imagens `ide-rstudio`, `ide-jupyter`, `ide-vscode`; terminal restrito à pasta; persistência sem a aba; download dos IDEs desligado onde houver opção | abrir cada IDE como job, rodar um script, fechar o navegador, voltar e encontrar o script terminado e o console intacto; terminal não sai da pasta |
 | **3. Saída controlada** | firewall da rede das sessões; `pkg-proxy`; `git-gateway`; `egress-proxy`; job de preparação de pacotes | testes de saída da seção 9 verdes; preparação instala a lista padrão antes da sessão abrir |
@@ -536,7 +537,7 @@ Cada fase termina com uma entrega verificável e um PR por bloco coeso.
 | **5. Micro-frontends** | trem.FRONT vira shell; serverScripts.FRONT com Arquivos, Nova sessão, Sessões e as telas de admin | uma pessoa sem conhecimento de servidor envia uma base, pede uma sessão e roda um script sem ajuda |
 | **6. Reservas e serviços externos** | client credentials, cotas, `POST /reservations`, calendário | reserva bloqueia os recursos e some dos períodos livres; cota excedida é recusada |
 | **7. Operação e migração** | backups restic, monitoramento, revisão de segurança, migração dos usuários atuais | restauração testada; usuários da v2 trabalhando na v3. A v2 só é desligada quando a execução sem sessão existir ou ninguém depender dela |
-| **8. IA em lotes** | partição `llm`; `POST /llm/batches`; linkedinho e trem.API migrados; `trem-llm` desligado | uma sessão do linkedinho roda como job da fila e cede a máquina às sessões dos usuários |
+| **8. IA em lotes** | partição `llm`; `POST /llm/batches`; linkedinho e trem.API migrados; `trem-llm` desligado; VM cresce para ~100 GB. **Obrigatória antes da produção** (decisão 12.20) | uma sessão do linkedinho roda como job da fila e cede a máquina às sessões dos usuários |
 
 As fases 1 a 3 são o maior risco técnico (Slurm e Apptainer em containers, `sssd` compartilhado,
 sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
@@ -546,7 +547,8 @@ sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
 ## 12. Decisões
 
 1. **Capacidade (2026-11-24):** o LLM entra na fila como partição `llm`, em lotes pedidos por API,
-   sem chat (seção 5.9). VM com **~24 threads e ~110 GB**, divididos pela fila.
+   sem chat (seção 5.9). VM com **~24 threads e ~110 GB**, divididos pela fila
+   (tamanho final; começa menor, decisão 12.20).
 2. **Acesso (2026-11-24):** pelo Pangolin já existente, com **Resource TCP** num subdomínio e numa
    porta próprios; TLS no Caddy dentro da VM; o túnel da VM só enxerga o Caddy.
 3. **Projetos (2026-11-24):** individuais e de equipe, desde o início (seção 4).
@@ -580,6 +582,20 @@ sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
     enviando, mas não renomeiam, movem nem apagam (seção 5.1).
 18. **Admin sem acesso ao conteúdo (2026-11-24):** o admin gerencia sessões e projetos por
     metadados, sem ver nomes nem conteúdo de arquivos (seção 4).
+19. **Fundação da VM (2026-11-25):** para no máximo 5 projetos e 2 pessoas no primeiro ano:
+    - disco de dados de **300 GB** em `qcow2` (cresce conforme o uso) no HDD; o SSD fica com o
+      disco de sistema da VM;
+    - entrada por **Resource TCP** do Pangolin, com o HTTPS terminado dentro da VM (a VPS não vê o
+      tráfego); endereço e porta são configuração (`PUBLIC_HOST`, `PUBLIC_PORT` no `deploy/.env`);
+    - disco destravado **manualmente** por SSH (`unlock.sh`) depois de um reboot;
+    - *unseal* do OpenBao no mesmo `unlock.sh`, com a chave no disco cifrado.
+20. **Tamanho inicial da VM (2026-11-25):** **16 vCPUs e 40 GB**. O servidor divide a memória com o
+    `trem-llm` (até 80 GB enquanto analisa), outra VM de 16 GB, o qBittorrent e os containers de
+    mídia e do trem: no pico, não sobra mais que isso com garantia. A VM devolve ao servidor a
+    memória que libera (*free page reporting*), mas o que ela promete às sessões precisa existir de
+    verdade. Durante o desenvolvimento, o linkedinho não analisa enquanto testamos sessões pesadas.
+    **Antes da produção**, a fase 8 é adiantada: a IA vira lote preemptível dentro da VM, o
+    `trem-llm` é desligado e a VM cresce para ~100 GB.
 21. **Nome dos grupos de projeto (2026-11-25):** `exec-proj-<slug>` no authentik, em vez de
     `exec:proj:<slug>`. O `:` separa os campos do formato de grupo POSIX: com ele, `getent group`
     falha ("Invalid argument") e `chown pessoa:grupo` fica ambíguo. Medido no teste de identidade

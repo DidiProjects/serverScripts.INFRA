@@ -47,8 +47,8 @@ Legenda de privilégios: **nenhum** = usuário não root, sistema de arquivos so
 - **Imagem:** `openbao/openbao` oficial.
 - **Faz:** guarda as chaves gocryptfs dos projetos (`kv/projects/<slug>`), credenciais de
   callbacks e do `git-gateway`.
-- **Config:** armazenamento em arquivo (`/srv/exec/openbao`), *unseal* manual depois de reboot
-  (junto do `unlock.sh`) ou auto-unseal com chave guardada fora da VM (decidir na fase 0).
+- **Config:** armazenamento em arquivo (`/srv/exec/openbao`), *unseal* depois de reboot feito pelo
+  `unlock.sh`, com a chave no disco cifrado (plano, decisão 12.19).
   Política AppRole da API: só `kv/projects/*` e `kv/clients/*`.
 
 ### `storage-gateway` (próprio, `services/storage-gateway/`)
