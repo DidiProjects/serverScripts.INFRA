@@ -403,6 +403,10 @@ for _ in $(seq 1 90); do
 done
 if [ "$ready" != true ]; then
   compose exec -T slurmctld sh -c 'squeue -a; sacct -a -X -o JobID,User,State,ExitCode | tail -5' >&2 || true
+  # The same Apptainer call the job makes, as ana on the node, with its errors visible.
+  ana_uid=$(compose exec -T slurmd id -u ana)
+  compose exec -T -u "$ana_uid" slurmd apptainer exec --containall --cleanenv \
+    /srv/exec/images/ide-jupyter.sif sh -c 'id; which jupyterhub-singleuser batchspawner-singleuser' >&2 || true
   fail "ana's JupyterLab never became ready"
 fi
 code=$(compose exec -T slurmctld curl -s -o /dev/null -w '%{http_code}' http://jupyterhub:8000/user/ana/teste/api/status)
