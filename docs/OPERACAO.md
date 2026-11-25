@@ -27,7 +27,7 @@ acesso a ele fica registrado (plano, decisão 12.18).
    `/srv/exec/secrets/`. Nenhum é colado em chat, issue ou commit.
 4. **authentik:** provedor OIDC `serverscripts` (pessoas), provedor de serviços (client
    credentials), provedor LDAP + outpost, grupo `serverscripts:admin`.
-5. **Pangolin:** Resource TCP em `scripts.didilv93.com`, na porta escolhida, com o site desta VM.
+5. **Pangolin:** Resource TCP em `PUBLIC_HOST:PUBLIC_PORT` (do `deploy/.env`), com o site desta VM.
 6. **Cloudflare:** token restrito à zona, só permissão de DNS.
 7. **Subir:**
    ```bash

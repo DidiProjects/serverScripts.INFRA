@@ -13,10 +13,10 @@ da v3 e vêm antes de qualquer tela.
 | 0.1 | estrutura do repositório, CI básico (lint de shell, YAML, Dockerfiles), `.env.example` | CI verde |
 | 0.2 | `infra/cloud-init.yaml` + `infra/bootstrap.sh` + `infra/unlock.sh` | VM criada do zero; disco de dados com LUKS; reboot + `unlock.sh` volta tudo |
 | 0.3 | `sssd` + `ldap-outpost`; provedor LDAP no authentik | `getent passwd <pessoa>` dentro de um container |
-| 0.4 | `edge` (Caddy com DNS-01) + `edge-tunnel`; Resource TCP no Pangolin | `https://scripts.didilv93.com:<porta>/healthz` responde pelo Pangolin com certificado válido |
+| 0.4 | `edge` (Caddy com DNS-01) + `edge-tunnel`; Resource TCP no Pangolin | `https://$PUBLIC_HOST:$PUBLIC_PORT/healthz` responde pelo Pangolin com certificado válido |
 
-Decisões da fase (plano, decisão 12.19): disco de dados de 300 GB no HDD, Resource TCP em
-`scripts.didilv93.com` (porta a confirmar na VPS), destravamento manual e *unseal* do OpenBao no
+Decisões da fase (plano, decisão 12.19): disco de dados de 300 GB no HDD, Resource TCP com
+endereço e porta em variáveis de ambiente, destravamento manual e *unseal* do OpenBao no
 mesmo `unlock.sh`.
 
 ## Fase 1: fila em containers

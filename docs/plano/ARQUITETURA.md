@@ -135,7 +135,7 @@ sistema comuns (GDAL, PROJ). O `slurmd` as converte em `.sif` e guarda em cache.
   conteúdo**: a interface de Arquivos não consegue devolver uma base, nem se a API errar.
 - **Caddy na VM, com o Pangolin só repassando TCP (decisão 12.2):** o TLS termina na VM. A VPS do
   Pangolin, compartilhada e administrada por terceiros, só vê bytes criptografados. O serviço usa
-  um **subdomínio e uma porta próprios** (por exemplo, `scripts.didilv93.com:8443`), com certificado
+  um **subdomínio e uma porta próprios** (por exemplo, `exec.didilv93.com:8443`), com certificado
   por DNS-01 e um token da Cloudflare restrito à zona `didilv93.com`.
 
 ---
@@ -583,8 +583,8 @@ sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
 19. **Fundação da VM (2026-11-25):** para no máximo 5 projetos e 2 pessoas no primeiro ano:
     - disco de dados de **300 GB** em `qcow2` (cresce conforme o uso) no HDD; o SSD fica com o
       disco de sistema da VM;
-    - entrada por **Resource TCP** do Pangolin em `scripts.didilv93.com`, com o HTTPS terminado
-      dentro da VM (a VPS não vê o tráfego); porta a confirmar na VPS (proposta: 8443);
+    - entrada por **Resource TCP** do Pangolin, com o HTTPS terminado dentro da VM (a VPS não vê o
+      tráfego); endereço e porta são configuração (`PUBLIC_HOST`, `PUBLIC_PORT` no `deploy/.env`);
     - disco destravado **manualmente** por SSH (`unlock.sh`) depois de um reboot;
     - *unseal* do OpenBao no mesmo `unlock.sh`, com a chave no disco cifrado.
 
