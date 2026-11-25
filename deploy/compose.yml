@@ -24,9 +24,11 @@ services:
       - ${EXEC_ROOT:?}/slurm/ctld-state:/var/spool/slurmctld
       - ${EXEC_ROOT}/slurm-logs:/var/log/slurm
     networks: [control_net, compute_net]
+    # The partitions name QoS that only exist once slurm-setup has run (CI, 2026-11-25: "Partition
+    # ide has an invalid AllowQOS"); setup itself waits for slurmdbd.
     depends_on:
-      slurmdbd:
-        condition: service_started
+      slurm-setup:
+        condition: service_completed_successfully
 
   slurmdbd:
     <<: *slurm
