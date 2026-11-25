@@ -122,18 +122,28 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 
-code=$(rest GET /slurm/v0.0.45/ping/ | cut -d' ' -f1)
-[ "$code" = 401 ] || fail "ping without a token answered $code, expected 401"
-code=$(TOKEN=not.a.token rest GET /slurm/v0.0.45/ping/ | cut -d' ' -f1)
-[ "$code" = 401 ] || fail "ping with a forged token answered $code, expected 401"
-echo "ok: slurmrestd refuses missing and forged tokens"
+# slurmrestd refuses a request with no token itself (401). A token it cannot judge is passed to
+# slurmctld, which verifies the signature; /ping/ then still answers 200 and reports the
+# controller as not responding in the body, so the body is what is checked.
+answered() { grep -Eq '"responding": *true' <<<"$1"; }
+
+reply=$(rest GET /slurm/v0.0.45/ping/)
+[ "${reply%% *}" = 401 ] || fail "ping without a token answered ${reply%% *}, expected 401"
 
 # The scripts-api signs these itself with the same key; scontrol token is the same HS256 JWT.
-TOKEN=$(compose exec -T slurmctld scontrol token username=ana lifespan=300 | sed -n 's/^SLURM_JWT=//p')
+valid=$(compose exec -T slurmctld scontrol token username=ana lifespan=300 | sed -n 's/^SLURM_JWT=//p')
+[ -n "$valid" ] || fail "scontrol token gave no token"
+for forged in not.a.token "${valid%?????}AAAAA"; do
+  reply=$(TOKEN=$forged rest GET /slurm/v0.0.45/ping/)
+  ! answered "$reply" || fail "a forged token reached the controller: $reply"
+done
+echo "ok: slurmrestd and slurmctld refuse missing, malformed and tampered tokens"
+
+TOKEN=$valid
 export TOKEN
-code=$(rest GET /slurm/v0.0.45/ping/ | cut -d' ' -f1)
-[ "$code" = 200 ] || fail "ping with ana's token answered $code"
-echo "ok: ping with ana's token (200)"
+reply=$(rest GET /slurm/v0.0.45/ping/)
+answered "$reply" || fail "ping with ana's token: $reply"
+echo "ok: ping with ana's token"
 
 body='{"job": {"script": "#!/bin/bash\nid -un", "account": "proj-teste",
   "current_working_directory": "/home/ana", "standard_output": "/home/ana/rest.out",
