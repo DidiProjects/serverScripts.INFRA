@@ -1,7 +1,7 @@
 # serverScripts.INFRA: operação
 
-Como instalar, manter e consertar a plataforma. Os comandos são o desenho do que os scripts vão
-fazer; as versões finais saem junto com eles.
+Como instalar, manter e consertar a plataforma. Os passos 1 a 3 da instalação e o reboot foram
+feitos de verdade em 2026-11-25; o restante é o desenho do que os próximos scripts vão fazer.
 
 Quem opera precisa de: acesso SSH ao servidor e à VM (pelo Tailscale), a frase do LUKS, o acesso de
 admin no authentik e no Pangolin. **Root na VM é separado do papel de admin da plataforma** e cada
@@ -52,12 +52,9 @@ nas seguintes. Nada é construído no servidor.
    credentials), provedor LDAP + outpost, grupo `serverscripts:admin`.
 6. **Pangolin:** Resource TCP em `PUBLIC_HOST:PUBLIC_PORT` (do `deploy/.env`), com o site desta VM.
 7. **Cloudflare:** token restrito à zona, só permissão de DNS.
-8. **Subir:**
-   ```bash
-   cd deploy && cp .env.example .env   # ajustar domínio e versões
-   docker compose --profile control --profile compute --profile ide \
-                  --profile egress --profile edge --profile backup up -d
-   ```
+8. **Subir:** na VM, `cp ~/exec-infra/deploy/.env.example ~/exec-infra/deploy/.env`, ajustar
+   endereço, tamanhos e versões das imagens, e `sudo ~/exec-infra/infra/unlock.sh`, que sobe os
+   perfis de `COMPOSE_PROFILES`.
 9. **Conferir:** `docker compose ps` sem `unhealthy`; `tests/e2e/smoke.sh` contra o próprio
    servidor (abre e encerra uma sessão de teste).
 
