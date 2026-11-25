@@ -13,7 +13,7 @@ acesso a ele fica registrado (plano, decisão 12.18).
 
 1. **No servidor físico:** criar a VM com o `cloud-init`:
    ```bash
-   virt-install --name exec --vcpus 24 --memory 112640 \
+   virt-install --name exec --vcpus 16 --memory 40960 \
      --disk size=60,path=/var/lib/libvirt/images/exec-sys.qcow2 \
      --disk size=300,path=/mnt/storage/exec-data.qcow2 \
      --cloud-init user-data=infra/cloud-init.yaml --os-variant ubuntu24.04 --import ...

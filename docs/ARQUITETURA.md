@@ -12,7 +12,7 @@ Como a plataforma é montada dentro da VM. O porquê das escolhas de produto est
 |---|---|---|
 | Servidor físico | Dell PowerEdge T630, 1× Xeon E5-2680 v4 (14 núcleos / 28 threads), 128 GB, SSD 480 GB, HDD 1,8 TB (PERC H730) | o mesmo que roda mídia, torrent e serviços do trem |
 | Hipervisor | KVM/libvirt no Linux do servidor | a VM é a fronteira de confiança (não divide kernel com o resto) |
-| VM `exec` | Ubuntu Server 24.04 LTS, **24 vCPUs, ~110 GB** | o host fica com 4 threads e ~18 GB para o resto |
+| VM `exec` | Ubuntu Server 24.04 LTS, **16 vCPUs, 40 GB** (cresce para ~100 GB na fase 8) | o resto fica com o `trem-llm`, mídia, trem e outra VM (plano, decisão 12.20) |
 | Disco de sistema da VM | 60 GB no SSD | SO, Docker, imagens, cache de `.sif` |
 | Disco de dados da VM | 300 GB em `qcow2` no HDD (cresce conforme o uso), **LUKS** | `/srv/exec`: projetos, bancos, OpenBao, logs |
 | Swap da VM | 8 GB no disco de sistema | evita OOM do host; não substitui memória |
