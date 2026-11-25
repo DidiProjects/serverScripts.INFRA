@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Queue acceptance (roadmap PRs 1.2-1.5): the queue comes up from deploy/compose.yml; a person
+# Queue acceptance (roadmap PRs 1.2-1.6): the queue comes up from deploy/compose.yml; a person
 # not registered in accounting cannot run jobs; once registered, a job runs under that person's
 # uid and is recorded by slurmdbd; a job past its memory request is stopped by its cgroup;
 # slurmrestd answers only to valid JWTs and runs jobs as the token's person; a session preempts
-# an AI batch, which is requeued, and is itself never preempted.
+# an AI batch, which is requeued, and is itself never preempted; a reservation made by the
+# operator identity starts a scheduled session on time with the queue full.
 #
 #   tests/queue/run.sh [slurm-image]
 #
@@ -51,6 +52,7 @@ compose --profile control --profile compute up -d
 # Until sssd (PR 0.3) brings the authentik people, a local person stands in, on both sides.
 for svc in slurmctld slurmd; do
   compose exec -T "$svc" useradd --uid 10001 --create-home --shell /bin/bash ana
+  compose exec -T "$svc" useradd --uid 10002 --create-home --shell /bin/bash bia
 done
 
 for _ in $(seq 1 90); do
@@ -62,7 +64,8 @@ done
 echo "ok: node idle"
 
 submit() { # args for sbatch; prints the job id
-  compose exec -T -u ana -w /home/ana slurmd sbatch --parsable "$@"
+  local who=${AS:-ana}
+  compose exec -T -u "$who" -w "/home/$who" slurmd sbatch --parsable "$@"
 }
 wait_job() { # id -> final state
   local id=$1 st
@@ -113,7 +116,7 @@ echo "ok: memory hog stopped ($st)"
 rest() { # method path [body]; prints "<http status> <body>"
   local token=${TOKEN:-}
   compose exec -T slurmctld curl -s -o /tmp/rest.out -w '%{http_code}' -X "$1" \
-    -H "X-SLURM-USER-NAME: ana" ${token:+-H "X-SLURM-USER-TOKEN: $token"} \
+    -H "X-SLURM-USER-NAME: ${REST_USER:-ana}" ${token:+-H "X-SLURM-USER-TOKEN: $token"} \
     -H 'Content-Type: application/json' ${3:+--data "$3"} "http://slurmrestd:6820$2"
   echo " $(compose exec -T slurmctld cat /tmp/rest.out)"
 }
@@ -212,5 +215,62 @@ sleep 5
 [ "$(compose exec -T slurmctld squeue -h -j "$second" -o %T)" = PENDING ] || fail "alta did not wait for the node"
 compose exec -T slurmctld scancel "$first" "$second"
 echo "ok: an alta session waits instead of preempting a running session"
+
+# 6. Scheduled sessions (plan 5.2): the scripts-api, as its operator identity, reserves cores for
+# one person; at the start time the session runs even with the queue full of someone else's work.
+compose exec -T slurmctld sacctmgr -i add account proj-bia Description=test Organization=exec >/dev/null
+compose exec -T slurmctld sacctmgr -i add user bia Account=proj-bia >/dev/null
+compose exec -T slurmctld sacctmgr -n -P show user scripts-api format=User,AdminLevel | grep -qx 'scripts-api|Operator' \
+  || fail "operator identity missing"
+if AS=scripts-api submit --wrap true >/dev/null 2>&1; then fail "the operator identity could run a job"; fi
+echo "ok: operator identity exists and cannot run jobs"
+
+op_token=$(compose exec -T slurmctld scontrol token username=scripts-api lifespan=300 | sed -n 's/^SLURM_JWT=//p')
+start=$(( $(date +%s) + 40 ))
+resv='{"name": "sess-ana-1", "users": ["ana"], "node_list": "exec-node", "core_count": {"set": true, "number": 1},
+  "start_time": {"set": true, "number": '"$start"'}, "duration": {"set": true, "number": 10}}'
+reply=$(REST_USER=scripts-api TOKEN=$op_token rest POST /slurm/v0.0.45/reservation "$resv")
+[ "${reply%% *}" = 200 ] || fail "reservation through slurmrestd: $reply"
+compose exec -T slurmctld scontrol show reservation sess-ana-1 -o | grep -q 'Users=ana' \
+  || fail "reservation not created: $reply"
+echo "ok: the operator reserved 1 core for ana through slurmrestd"
+
+# bia fills what the reservation leaves: one long job on the free core, one more waiting.
+cpus=$(grep NODE_CPUS "$work/.env" | cut -d= -f2)
+AS=bia submit --cpus-per-task=1 --mem=64M --time=15 --wrap 'sleep 900' >/dev/null
+AS=bia submit --cpus-per-task="$cpus" --mem=64M --time=15 --wrap 'sleep 900' >/dev/null
+if AS=bia submit --reservation=sess-ana-1 --mem=64M --wrap true >/dev/null 2>&1; then
+  fail "bia could use ana's reservation"
+fi
+echo "ok: only ana can use her reservation"
+
+session=$(submit --reservation=sess-ana-1 --cpus-per-task=1 --mem=64M --time=5 --wrap 'sleep 5')
+started=""
+for _ in $(seq 1 90); do
+  st=$(compose exec -T slurmctld squeue -h -j "$session" -o %T)
+  if [ "$st" = RUNNING ] || [ -z "$st" ]; then started=$(date +%s); break; fi
+  sleep 1
+done
+[ -n "$started" ] || fail "ana's scheduled session did not start ($st)"
+[ "$started" -ge "$start" ] && [ "$started" -le $(( start + 20 )) ] \
+  || fail "session started at $started, reservation at $start"
+echo "ok: the scheduled session started on time ($(( started - start )) s after the reservation) with the queue full"
+compose exec -T slurmctld scancel -u bia
+compose exec -T slurmctld scontrol delete reservation=sess-ana-1
+
+# Probe, reported only: Slurm reserves cores, not memory. Can another person's job on the free
+# core take the memory the reserved session will need?
+start=$(( $(date +%s) + 30 ))
+resv='{"name": "sess-ana-2", "users": ["ana"], "node_list": "exec-node", "core_count": {"set": true, "number": 1},
+  "start_time": {"set": true, "number": '"$start"'}, "duration": {"set": true, "number": 10}}'
+REST_USER=scripts-api TOKEN=$op_token rest POST /slurm/v0.0.45/reservation "$resv" >/dev/null
+mem=$(grep NODE_MEMORY_MB "$work/.env" | cut -d= -f2)
+AS=bia submit --cpus-per-task=1 --mem=$(( mem - 64 ))M --time=15 --wrap 'sleep 900' >/dev/null
+session=$(submit --reservation=sess-ana-2 --cpus-per-task=1 --mem=256M --time=5 --wrap 'sleep 5')
+sleep $(( start - $(date +%s) + 20 ))
+st=$(compose exec -T slurmctld squeue -h -j "$session" -o '%T %r')
+echo "info: reserved session with another job holding the node's memory: ${st:-finished}"
+compose exec -T slurmctld scancel -u bia -u ana >/dev/null 2>&1 || true
+compose exec -T slurmctld scontrol delete reservation=sess-ana-2
 
 echo "queue: all checks passed"

@@ -45,7 +45,9 @@ LABEL org.opencontainers.image.source=https://github.com/DidiProjects/serverScri
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # Fixed ids: the munge key and the state directories are shared across containers by uid.
-RUN groupadd --system --gid 990 slurm && useradd --system --uid 990 --gid slurm --no-create-home slurm  && groupadd --system --gid 991 slurmrestd  && useradd --system --uid 991 --gid slurmrestd --no-create-home slurmrestd
+# scripts-api is the operator identity the API uses for reservations and admin calls; it is a
+# local user of the queue, never a person, and runs no jobs (accounting.sh).
+RUN groupadd --system --gid 990 slurm && useradd --system --uid 990 --gid slurm --no-create-home slurm  && groupadd --system --gid 991 slurmrestd  && useradd --system --uid 991 --gid slurmrestd --no-create-home slurmrestd  && groupadd --system --gid 992 scripts-api  && useradd --system --uid 992 --gid scripts-api --no-create-home --shell /usr/sbin/nologin scripts-api
 
 # hadolint ignore=DL3008
 RUN apt-get update \
