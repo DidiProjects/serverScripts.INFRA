@@ -64,6 +64,7 @@ SLURM_IMAGE=$image
 SSSD_IMAGE=$sssd_image
 JUPYTERHUB_IMAGE=$hub_image
 HUB_AUTHENTICATOR=null
+HUB_JOB_OUTPUT=/tmp/sess-%j.log
 NODE_CPUS=2
 NODE_MEMORY_MB=1024
 LDAP_URI=ldap://ldap-outpost
@@ -403,6 +404,7 @@ for _ in $(seq 1 90); do
 done
 if [ "$ready" != true ]; then
   compose exec -T slurmctld sh -c 'squeue -a; sacct -a -X -o JobID,User,State,ExitCode | tail -5' >&2 || true
+  compose exec -T slurmd sh -c 'tail -n 40 /tmp/sess-*.log' >&2 || true
   # The same Apptainer call the job makes, as ana on the node, with its errors visible.
   ana_uid=$(compose exec -T slurmd id -u ana)
   compose exec -T -u "$ana_uid" slurmd apptainer exec --containall --cleanenv \

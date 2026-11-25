@@ -108,6 +108,7 @@ services:
       NODE_CPUS: ${NODE_CPUS:?}
       NODE_MEMORY_MB: ${NODE_MEMORY_MB:?}
       HUB_AUTHENTICATOR: ${HUB_AUTHENTICATOR:-oidc}
+      HUB_JOB_OUTPUT: ${HUB_JOB_OUTPUT:-/dev/null}
     volumes:
       - ./config/slurm:/etc/slurm-templates:ro
       - ./config/jupyterhub:/etc/jupyterhub:ro

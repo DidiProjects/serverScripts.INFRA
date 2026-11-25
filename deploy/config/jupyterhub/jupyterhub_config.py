@@ -85,6 +85,7 @@ class ExecSpawner(SlurmSpawner):
     # batchspawner hands every req_* trait to the template; begin is ours (scheduled start).
     req_begin = Unicode("", help="Slurm --begin for a scheduled session").tag(config=True)
     req_ide = Unicode("", help="IDE image name: /srv/exec/images/ide-<ide>.sif").tag(config=True)
+    req_output = Unicode("/dev/null", help="Slurm --output of the session job").tag(config=True)
 
     async def start(self):
         o = self.user_options or {}
@@ -118,7 +119,7 @@ c.ExecSpawner.batch_script = """#!/bin/bash
 #SBATCH --cpus-per-task={{nprocs}}
 #SBATCH --time={{runtime}}
 #SBATCH --job-name=sess-{{username}}
-#SBATCH --output=/dev/null
+#SBATCH --output={{output}}
 {% if reservation %}#SBATCH --reservation={{reservation}}
 {% endif %}{% if begin %}#SBATCH --begin={{begin}}
 {% endif %}
@@ -135,6 +136,9 @@ apptainer exec --containall --cleanenv --env-file "$envfile" /srv/exec/images/id
 """
 # The IDE listens on the node's network so the hub's proxy reaches it at exec-node:<port>.
 c.ExecSpawner.ip = "0.0.0.0"
+# IDE logs can carry file names, which the platform never keeps: the job's output is discarded.
+# Only the test stack points it at a file on the node to diagnose a session that fails to start.
+c.ExecSpawner.req_output = os.environ.get("HUB_JOB_OUTPUT", "/dev/null")
 c.ExecSpawner.req_prologue = ""
 c.ExecSpawner.req_epilogue = ""
 # A scheduled session may wait for its reservation; the API, not the hub, decides when to give up.
