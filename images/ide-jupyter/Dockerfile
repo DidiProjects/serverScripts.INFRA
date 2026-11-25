@@ -1,5 +1,6 @@
 # JupyterLab session image. Runs inside a Slurm job through Apptainer (converted to .sif), with
-# the project folder as home; packages people install go to the project, not to the image.
+# the project folder as home; packages people install go to the project, not to the image. The
+# base image's "ubuntu" user is removed: a session sees no home but its project's.
 # jupyterhub here must match the hub's major version: the single-user server talks to it.
 FROM ubuntu:24.04
 
@@ -15,7 +16,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       python3 python3-venv python3-dev build-essential git ca-certificates curl less nano \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/*  && userdel --remove ubuntu
 
 RUN python3 -m venv /opt/ide \
  && /opt/ide/bin/pip install --no-cache-dir \
