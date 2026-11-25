@@ -1,0 +1,54 @@
+# The exec platform. Services join only the networks they need (docs/ARQUITETURA.md, section 3)
+# and are grouped in profiles (section 4); infra/unlock.sh starts COMPOSE_PROFILES from .env.
+
+name: exec
+
+x-slurm: &slurm
+  image: ${SLURM_IMAGE:?set SLURM_IMAGE in deploy/.env}
+  restart: unless-stopped
+  init: false
+  secrets: [munge_key]
+  environment:
+    NODE_CPUS: ${NODE_CPUS:?}
+    NODE_MEMORY_MB: ${NODE_MEMORY_MB:?}
+
+services:
+  slurmctld:
+    <<: *slurm
+    profiles: [control]
+    command: [slurmctld]
+    hostname: slurmctld
+    volumes:
+      - ./config/slurm:/etc/slurm-templates:ro
+      - ${EXEC_ROOT:?}/slurm/ctld-state:/var/spool/slurmctld
+      - ${EXEC_ROOT}/slurm-logs:/var/log/slurm
+    networks: [control_net, compute_net]
+
+  # Privilege exception (docs/COMPONENTES.md): job cgroups need a writable cgroup v2 tree and
+  # SYS_ADMIN; NET_ADMIN is for the per-uid session firewall. No published ports, internal
+  # network only, and the VM isolates it from the host.
+  slurmd:
+    <<: *slurm
+    profiles: [compute]
+    command: [slurmd]
+    hostname: exec-node
+    cgroup: private
+    cap_add: [SYS_ADMIN, NET_ADMIN]
+    security_opt: ["apparmor=unconfined"]
+    volumes:
+      - ${EXEC_ROOT}/slurm/d-spool:/var/spool/slurmd
+      - ${EXEC_ROOT}/slurm-logs:/var/log/slurm
+    networks:
+      compute_net:
+        aliases: [exec-node]
+    depends_on: [slurmctld]
+
+secrets:
+  munge_key:
+    file: ${EXEC_ROOT}/secrets/munge.key
+
+networks:
+  control_net:
+    internal: true
+  compute_net:
+    internal: true

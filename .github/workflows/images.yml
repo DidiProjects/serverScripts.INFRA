@@ -7,10 +7,20 @@ name: Images
 on:
   pull_request:
     branches: [develop, main]
-    paths: ["images/**", ".github/workflows/images.yml"]
+    paths:
+      - "images/**"
+      - "deploy/compose.yml"
+      - "deploy/config/slurm/**"
+      - "tests/queue/**"
+      - ".github/workflows/images.yml"
   push:
     branches: [develop, main]
-    paths: ["images/**", ".github/workflows/images.yml"]
+    paths:
+      - "images/**"
+      - "deploy/compose.yml"
+      - "deploy/config/slurm/**"
+      - "tests/queue/**"
+      - ".github/workflows/images.yml"
 
 permissions:
   contents: read
@@ -65,6 +75,11 @@ jobs:
           if [ -x "images/${{ matrix.name }}/smoke.sh" ]; then
             "images/${{ matrix.name }}/smoke.sh" "$IMAGE:$GITHUB_SHA"
           fi
+
+      # The queue acceptance runs on the runner's cgroup v2, like the exec VM.
+      - name: Queue test
+        if: matrix.name == 'slurm'
+        run: tests/queue/run.sh "$IMAGE:$GITHUB_SHA"
 
       # A fixable critical vulnerability fails the job, so it is never published.
       - name: Scan
