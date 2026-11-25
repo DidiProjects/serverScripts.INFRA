@@ -311,21 +311,41 @@ compose exec -T slurmctld scancel -u bia
 compose exec -T slurmctld scancel -u ana
 delete_resv sess-ana-1
 
-# Probe, reported only: Slurm reserves cores, not memory. Can another person's job on the free
-# core take the memory the reserved session will need?
+# Memory comes with cores (decision 12.22): a reservation holds cores, so it holds their memory.
+# Neither another person's session nor an AI batch can keep a scheduled session from starting.
+reserved_start() { # reservation name, start epoch -> ok when ana's session runs within 20 s
+  local name=$1 at=$2 session st
+  session=$(submit --reservation="$name" --cpus-per-task=1 --time=5 --wrap 'sleep 5')
+  sleep $(( at - $(date +%s) + 15 ))
+  st=$(compose exec -T slurmctld sacct -n -X -P -j "$session" -o State | head -1)
+  case "$st" in RUNNING|COMPLETED) ;; *) fail "reserved session $name is $st at its start time" ;; esac
+}
+mem=$(grep NODE_MEMORY_MB "$work/.env" | cut -d= -f2)
+
 start=$(( $(date +%s) + 30 ))
 resv='{"name": "sess-ana-2", "users": ["ana"], "node_list": "exec-node", "core_count": {"set": true, "number": 1},
   "start_time": {"set": true, "number": '"$start"'}, "duration": {"set": true, "number": 10}}'
 REST_USER=scripts-api TOKEN=$op_token rest POST /slurm/v0.0.45/reservation "$resv" >/dev/null
-mem=$(grep NODE_MEMORY_MB "$work/.env" | cut -d= -f2)
-AS=bia submit --cpus-per-task=1 --mem=$(( mem - 64 ))M --time=15 --wrap 'sleep 900' >/dev/null
-session=$(submit --reservation=sess-ana-2 --cpus-per-task=1 --mem=256M --time=5 --wrap 'sleep 5')
-sleep $(( start - $(date +%s) + 20 ))
-st=$(compose exec -T slurmctld squeue -h -j "$session" -o '%T %r')
-echo "info: reserved session with another job holding the node's memory: ${st:-finished}"
+# bia asks for nearly all the node's memory on one core: she gets the cores that memory comes
+# with, or waits, but cannot take the reserved core's share.
+AS=bia submit --cpus-per-task=1 --mem=$(( mem - 64 ))M --time=15 --wrap 'sleep 900' >/dev/null 2>&1 || true
+reserved_start sess-ana-2 "$start"
 compose exec -T slurmctld scancel -u bia >/dev/null 2>&1 || true
 compose exec -T slurmctld scancel -u ana >/dev/null 2>&1 || true
 delete_resv sess-ana-2
+echo "ok: another session cannot take a reserved session's memory"
+
+start=$(( $(date +%s) + 30 ))
+resv='{"name": "sess-ana-3", "users": ["ana"], "node_list": "exec-node", "core_count": {"set": true, "number": 1},
+  "start_time": {"set": true, "number": '"$start"'}, "duration": {"set": true, "number": 10}}'
+REST_USER=scripts-api TOKEN=$op_token rest POST /slurm/v0.0.45/reservation "$resv" >/dev/null
+# An AI batch asking for that memory gets the cores it comes with, so it cannot hold it either.
+AS=bia submit --partition=llm --qos=fundo --requeue --cpus-per-task=1 --mem=$(( mem - 64 ))M   --wrap 'sleep 900' >/dev/null
+reserved_start sess-ana-3 "$start"
+compose exec -T slurmctld scancel -u bia >/dev/null 2>&1 || true
+compose exec -T slurmctld scancel -u ana >/dev/null 2>&1 || true
+delete_resv sess-ana-3
+echo "ok: an AI batch cannot hold a reserved session's memory either"
 
 # 7. Sessions through JupyterHub (roadmap 2.1): the scripts-api, with its service token, creates a
 # named server (project) for a person; batchspawner submits it to Slurm as that person with the
@@ -343,7 +363,7 @@ reply=$(hub POST /users/ana)
 case "${reply%% *}" in 201|409) ;; *) fail "creating ana in the hub: $reply" ;; esac
 
 # Anything that would reach the batch script unchecked is refused before Slurm sees it.
-reply=$(hub POST /users/ana/servers/teste '{"cpus": 1, "memory_mb": 256, "hours": 1, "qos": "normal", "account": "proj-teste; touch /tmp/pwned"}')
+reply=$(hub POST /users/ana/servers/teste '{"cpus": 1, "hours": 1, "qos": "normal", "account": "proj-teste; touch /tmp/pwned"}')
 [ "${reply%% *}" != 201 ] && [ "${reply%% *}" != 202 ] || fail "hub accepted a malformed account: $reply"
 hub DELETE /users/ana/servers/teste >/dev/null
 [ -z "$(compose exec -T slurmctld squeue -h -u ana -n sess-ana)" ] || fail "a malformed request reached Slurm"
@@ -351,14 +371,19 @@ echo "ok: malformed user_options refused before Slurm"
 
 # Until 2.2 puts the IDE in the job, the job ends at once and the hub answers 500 ("batch job
 # has disappeared"); what is checked here is the job Slurm received.
-hub POST /users/ana/servers/teste '{"cpus": 1, "memory_mb": 256, "hours": 1, "qos": "normal", "account": "proj-teste"}' >/dev/null
+reply=$(hub POST /users/ana/servers/teste '{"cpus": 1, "memory_mb": 4096, "hours": 1, "qos": "normal", "account": "proj-teste"}')
+[ "${reply%% *}" != 201 ] && [ "${reply%% *}" != 202 ] || fail "hub accepted a memory option: $reply"
+hub DELETE /users/ana/servers/teste >/dev/null
+echo "ok: sessions ask for cores; a memory option is refused"
+hub POST /users/ana/servers/teste '{"cpus": 1, "hours": 1, "qos": "normal", "account": "proj-teste"}' >/dev/null
 job=""
 for _ in $(seq 1 60); do
   job=$(compose exec -T slurmctld sacct -n -X -P -u ana --name=sess-ana -o User,Partition,ReqCPUS,ReqMem,Account,QOS 2>/dev/null | tail -1)
   [ -n "$job" ] && break
   sleep 1
 done
-[ "$job" = "ana|ide|1|256M|proj-teste|normal" ] || fail "hub's job is '$job'"
+# One core carries NODE_MEMORY_MB / NODE_CPUS = 512 MB in this stack.
+[ "$job" = "ana|ide|1|512M|proj-teste|normal" ] || fail "hub's job is '$job'"
 echo "ok: the hub turned a named server into a Slurm job as ana ($job)"
 hub DELETE /users/ana/servers/teste >/dev/null
 

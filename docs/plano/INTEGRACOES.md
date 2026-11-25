@@ -86,7 +86,7 @@ sessões. A `scripts-api` usa um token de serviço com escopos limitados
 
 | Endpoint | Uso |
 |---|---|
-| `POST /hub/api/users/{nome}/servers/{projeto}` | criar a sessão (um **servidor com nome** por projeto), passando em `user_options` o IDE, CPUs, memória, duração, reserva e horário. O batchspawner transforma isso no job do Slurm |
+| `POST /hub/api/users/{nome}/servers/{projeto}` | criar a sessão (um **servidor com nome** por projeto), passando em `user_options` o IDE, núcleos, duração, reserva e horário. O batchspawner transforma isso no job do Slurm |
 | `GET /hub/api/users/{nome}/servers/{projeto}/progress` | **stream de eventos** (`data: {progress, message, ready}`) enquanto a sessão espera e sobe. A API repassa ao portal |
 | `GET /hub/api/users/{nome}` | sessões da pessoa: `ready`, `pending` (`spawn`/`stop`), `url` e **`last_activity`** (última vez que um navegador usou a sessão) |
 | `DELETE /hub/api/users/{nome}/servers/{projeto}` | encerrar (pela pessoa, por inatividade ou pelo admin) |
@@ -228,7 +228,7 @@ sem configuração e reconecta sozinho.
 | Tela | O que dá para mostrar | Fonte | Ao vivo? |
 |---|---|---|---|
 | **Arquivos** | pasta do projeto, enviar com retomada, nova pasta, renomear, mover, apagar, espaço usado, aviso de retenção, "em uso por Fulano até 16h" | gateway + tus + `scripts-db` | progresso e tranca |
-| **Nova sessão** | IDE, CPUs, memória, duração, lista de pacotes editável, **períodos livres** para marcar, ou previsão para "assim que possível" | API (disponibilidade) + Slurm | não |
+| **Nova sessão** | IDE, núcleos (com a memória que trazem, decisão 12.22), duração, lista de pacotes editável, **períodos livres** para marcar, ou previsão para "assim que possível" | API (disponibilidade) + Slurm | não |
 | **Sessões** | preparando pacotes, na fila (posição, previsão, motivo), agendada, pronta (tempo restante), voltar ao IDE, mais tempo, encerrar, histórico com uso real e dica de tamanho | Slurm + JupyterHub + slurmdbd | sim |
 | **Dentro do IDE** | tudo do IDE escolhido, terminal restrito, aviso de fim | a própria sessão | — |
 | **Admin: Servidor** | ocupação por classe, linha do tempo do dia, pausar novas sessões, saúde | Slurm | sim |

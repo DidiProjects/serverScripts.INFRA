@@ -87,7 +87,9 @@ class ExecSpawner(SlurmSpawner):
         o = self.user_options or {}
         self.req_partition = "ide"
         self.req_nprocs = str(_int(o, "cpus", 1, 64))
-        self.req_memory = f"{_int(o, 'memory_mb', 256, 1024 * 1024)}M"
+        # No memory option: each core carries a fixed share, set by the partition (decision 12.22).
+        if "memory_mb" in o:
+            raise ValueError("user_options.memory_mb is not accepted: memory follows the cores")
         self.req_runtime = f"{_int(o, 'hours', 1, 12)}:00:00"
         self.req_qos = _name(o, "qos")
         self.req_account = _name(o, "account")
@@ -108,7 +110,6 @@ c.ExecSpawner.batch_script = """#!/bin/bash
 #SBATCH --qos={{qos}}
 #SBATCH --account={{account}}
 #SBATCH --cpus-per-task={{nprocs}}
-#SBATCH --mem={{memory}}
 #SBATCH --time={{runtime}}
 #SBATCH --job-name=sess-{{username}}
 #SBATCH --output=/dev/null

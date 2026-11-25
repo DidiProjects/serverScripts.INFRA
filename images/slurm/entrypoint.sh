@@ -23,8 +23,11 @@ start_munge() {
 render_config() {
   local src=/etc/slurm-templates
   : "${NODE_CPUS:?}" "${NODE_MEMORY_MB:?}"
+  # Each core carries a fixed share of memory (plan decision 12.22).
+  MEM_PER_CPU=$(( NODE_MEMORY_MB / NODE_CPUS ))
+  export MEM_PER_CPU
   # shellcheck disable=SC2016  # the names are for envsubst, not for the shell
-  envsubst '${NODE_CPUS} ${NODE_MEMORY_MB}' <"$src/slurm.conf.tmpl" >/etc/slurm/slurm.conf
+  envsubst '${NODE_CPUS} ${NODE_MEMORY_MB} ${MEM_PER_CPU}' <"$src/slurm.conf.tmpl" >/etc/slurm/slurm.conf
   install -m 0644 "$src/cgroup.conf" /etc/slurm/cgroup.conf
 }
 

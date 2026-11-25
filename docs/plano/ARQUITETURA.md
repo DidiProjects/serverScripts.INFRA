@@ -25,7 +25,7 @@ interfaces:
    renomear, mover e apagar. Nunca abre, mostra ou baixa o conteúdo: **as bases não voltam pela
    rede** por essa interface.
 2. **Sessões de IDE**, pedidas na fila: o usuário escolhe o IDE (RStudio, JupyterLab ou VS Code),
-   CPUs, memória, duração, quando quer e a lista de pacotes. Quando a sessão é liberada, o IDE abre
+   núcleos (a memória vem junto), duração, quando quer e a lista de pacotes. Quando a sessão é liberada, o IDE abre
    sobre a mesma pasta, com tudo o que um IDE oferece: editar, executar, compilar, instalar
    bibliotecas e um **terminal restrito à pasta do projeto**. É, na prática, uma VM cuja única porta
    é o IDE, com Git, compiladores e as linguagens já instalados.
@@ -186,7 +186,8 @@ sistema comuns (GDAL, PROJ). O `slurmd` as converte em `.sif` e guarda em cache.
 
 ### 5.2 Pedir uma sessão
 
-O usuário escolhe projeto, IDE, CPUs, memória, duração e a lista de pacotes (seção 5.3). Há dois
+O usuário escolhe projeto, IDE, núcleos, duração e a lista de pacotes (seção 5.3). A memória
+não é escolhida: cada núcleo traz uma fatia fixa, e o portal mostra o total (decisão 12.22). Há dois
 modos (decisão 12.10):
 
 **Horário marcado, garantido.**
@@ -273,16 +274,16 @@ VM crescer na fase 8, os limites de CPU, memória e folga são revistos.
 | Limite | Valor | Por quê |
 |---|---|---|
 | Sessão: CPUs | 1 a 8 (padrão 2) | metade da VM no máximo, para uma sessão grande não bloquear todo mundo |
-| Sessão: memória | 4 a 24 GB (padrão 8 GB) | metade da memória das sessões no máximo, pelo mesmo motivo |
+| Sessão: memória | núcleos × fatia: ~2,4 GB por núcleo hoje (1 a 8 núcleos = 2,4 a 19 GB) | decisão 12.22: a reserva segura núcleos, e a memória vem com eles |
 | Sessão: duração | 1 a 12 h (padrão 4 h) | um dia de trabalho; mais que isso pede uma nova sessão |
 | Mais tempo | +1 h por pedido, até 12 h no total | só se não colidir com reserva ou agendamento |
 | Sessões ao mesmo tempo por pessoa | 2 | de projetos diferentes, já que cada projeto tem uma só |
 | Horas agendadas por pessoa | 40 h por semana | impede que uma pessoa reserve a semana inteira |
 | Antecedência para agendar | de 30 min a 14 dias | 30 min dá tempo à preparação de pacotes |
 | Granularidade dos períodos | 30 min | calendário legível |
-| Folga sempre livre para "assim que possível" | 2 CPUs e 8 GB | quem não agendou sempre tem onde começar |
+| Folga sempre livre para "assim que possível" | 2 núcleos (e a memória deles) | quem não agendou sempre tem onde começar |
 | Inatividade | 30 min, aviso aos 20 | decisão 12.11 |
-| Preparação de pacotes | 2 CPUs, 4 GB, até 30 min | instalação não precisa de mais; limite evita preparação presa |
+| Preparação de pacotes | 2 núcleos (e a memória deles), até 30 min | instalação não precisa de mais; limite evita preparação presa |
 | E-mail de previsão adiantada | ganho de 30 min ou mais | evita e-mail por qualquer minuto |
 | Disco por projeto | 20 GB (admin aumenta) | bases grandes são exceção conversada |
 | Git: tamanho de um envio | 10 MB por push, 2 MB por arquivo | código e notebooks cabem; bases não |
@@ -600,7 +601,22 @@ sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
     `exec:proj:<slug>`. O `:` separa os campos do formato de grupo POSIX: com ele, `getent group`
     falha ("Invalid argument") e `chown pessoa:grupo` fica ambíguo. Medido no teste de identidade
     do serverScripts.INFRA.
+22. **Memória vem com os núcleos (2026-11-25):** a pessoa escolhe núcleos; cada núcleo traz
+    `NODE_MEMORY_MB / NODE_CPUS` de memória (~2,4 GB hoje, ~4 GB quando a VM crescer na fase 8), e
+    o portal mostra o total. Motivo: a reserva do Slurm segura núcleos, não memória; medido no
+    serverScripts.INFRA (PR 1.6), uma sessão agendada ficou parada no horário porque o job de
+    outra pessoa ocupava a memória, e pedir memória na reserva é ignorado (`TRES=cpu=1`). Com a
+    memória presa ao núcleo (`DefMemPerCPU`/`MaxMemPerCPU` em todas as partições), quem pede mais
+    memória leva mais núcleos, nunca a memória de outra sessão. Vale também para os lotes de IA:
+    o Slurm não interrompe um lote para liberar memória a uma sessão reservada que espera (medido
+    no PR #14), então um lote com o modelo grande ocupa os núcleos correspondentes. Custo aceito: quem precisa de muita memória e pouca CPU ocupa núcleos ociosos;
+    o relatório de uso ao fim da sessão mostra isso. Descartada: a API segurar e liberar sessões
+    "assim que possível" conforme a memória das reservas (mais lógica, CPU e memória
+    independentes).
 
 **Em aberto, para as próximas rodadas de detalhe:**
 
 - Inspeção TLS no `pkg-proxy` ou espelhos internos (fase 3).
+- Lotes de IA e reservas futuras (fase 8): com a memória presa aos núcleos, o lote do modelo grande
+  ocupa quase a VM inteira. Verificar se ele começa quando há uma sessão agendada mais adiante e se
+  é interrompido no início dela.

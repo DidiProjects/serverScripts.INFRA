@@ -96,6 +96,8 @@ papéis.
 - QoS: `alta`, `normal`, `fundo`; `PreemptType=preempt/qos`, `PreemptMode=REQUEUE`, `fundo`
   preemptável por `alta` e `normal`, `GraceTime` para o lote salvar o progresso;
 - limites por sessão e por pessoa via QoS (valores da decisão 12.15), editados pela API;
+- memória presa aos núcleos nas partições `ide` e `prep` (`DefMemPerCPU` = `MaxMemPerCPU` =
+  `NODE_MEMORY_MB / NODE_CPUS`, decisão 12.22), para a reserva garantir também a memória;
 - `SelectType=select/cons_tres`, `cgroup.conf` com `ConstrainCores`, `ConstrainRAMSpace`;
 - `AuthAltTypes=auth/jwt` com a chave em segredo; `munge` para o tráfego interno.
 
@@ -117,8 +119,8 @@ rodam como root por sessão.
 - **Config (`deploy/config/jupyterhub_config.py`):**
   - login OIDC pelo authentik (mesmo provedor da API);
   - `named_servers` ligado; nome do servidor = slug do projeto;
-  - spawner lê `user_options` (IDE, CPUs, memória, tempo, reserva, início, QoS, conta) e monta o
-    script do job;
+  - spawner lê `user_options` (IDE, núcleos, tempo, reserva, início, QoS, conta; a memória vem da
+    partição, decisão 12.22) e monta o script do job;
   - **encerramento por ociosidade do hub desligado** (a regra de inatividade é da API);
   - token de serviço da API com escopos `servers`, `read:users`, `read:servers`, `admin:servers`.
 - **Privilégios:** nenhum.

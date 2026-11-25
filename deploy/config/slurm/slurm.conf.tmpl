@@ -56,6 +56,10 @@ MailProg=/bin/true
 
 NodeName=exec-node CPUs=${NODE_CPUS} RealMemory=${NODE_MEMORY_MB} State=UNKNOWN
 # ide: IDE sessions. prep: package preparation before a session. llm: AI batches.
-PartitionName=ide Nodes=exec-node Default=YES MaxTime=12:00:00 AllowQos=alta,normal State=UP
-PartitionName=prep Nodes=exec-node MaxTime=00:30:00 AllowQos=alta,normal State=UP
-PartitionName=llm Nodes=exec-node MaxTime=7-00:00:00 AllowQos=fundo State=UP
+# Memory comes with cores (plan decision 12.22): every core carries NODE_MEMORY_MB / NODE_CPUS.
+# A reservation holds cores, so it holds their memory too; a job asking for more memory than its
+# cores carry gets more cores, never someone else's memory. AI batches follow the same rule: CI
+# showed Slurm does not preempt a batch to free memory for a pending reserved session.
+PartitionName=ide Nodes=exec-node Default=YES MaxTime=12:00:00 AllowQos=alta,normal DefMemPerCPU=${MEM_PER_CPU} MaxMemPerCPU=${MEM_PER_CPU} State=UP
+PartitionName=prep Nodes=exec-node MaxTime=00:30:00 AllowQos=alta,normal DefMemPerCPU=${MEM_PER_CPU} MaxMemPerCPU=${MEM_PER_CPU} State=UP
+PartitionName=llm Nodes=exec-node MaxTime=7-00:00:00 AllowQos=fundo DefMemPerCPU=${MEM_PER_CPU} MaxMemPerCPU=${MEM_PER_CPU} State=UP
