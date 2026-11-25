@@ -423,8 +423,11 @@ echo "ok: JupyterLab runs in ana's job and answers through the hub's proxy"
 
 # 9. Confinement (roadmap 2.4): from inside the session, as ana, with the job's exact Apptainer
 # call. Only the project folder is there, as home; the node, Slurm, munge and Docker are not.
-inside=$(compose exec -T slurmd runuser -u ana -- sh -c 'umask 0007; apptainer exec --containall --cleanenv   --home /srv/exec/projects/teste:/home/teste /srv/exec/images/ide-jupyter.sif sh -s' <"$here/inside_session.sh" 2>&1 | tail -1)
-[ "$inside" = confined ] || fail "inside the session: $inside"
+# Captured whole even when it fails, so a refusal inside the session is printed, not swallowed.
+inside=$(compose exec -T slurmd runuser -u ana -- sh -c 'umask 0007; apptainer exec --containall --cleanenv \
+  --home /srv/exec/projects/teste:/home/teste /srv/exec/images/ide-jupyter.sif sh -s' \
+  <"$here/inside_session.sh" 2>&1 || true)
+[ "$(tail -1 <<<"$inside")" = confined ] || fail "inside the session: $inside"
 echo "ok: the session sees only its project folder; node, Slurm, munge and Docker stay out"
 if compose exec -T slurmd runuser -u bia -- ls /srv/exec/projects/teste >/dev/null 2>&1; then
   fail "bia, not a member, can read the project folder"
