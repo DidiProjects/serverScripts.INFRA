@@ -15,7 +15,7 @@ acesso a ele fica registrado (plano, decisão 12.18).
    ```bash
    virt-install --name exec --vcpus 24 --memory 112640 \
      --disk size=60,path=/var/lib/libvirt/images/exec-sys.qcow2 \
-     --disk size=<dados>,path=/mnt/storage/exec-data.qcow2 \
+     --disk size=300,path=/mnt/storage/exec-data.qcow2 \
      --cloud-init user-data=infra/cloud-init.yaml --os-variant ubuntu24.04 --import ...
    ```
 2. **Na VM:** `sudo infra/bootstrap.sh`
@@ -27,7 +27,7 @@ acesso a ele fica registrado (plano, decisão 12.18).
    `/srv/exec/secrets/`. Nenhum é colado em chat, issue ou commit.
 4. **authentik:** provedor OIDC `serverscripts` (pessoas), provedor de serviços (client
    credentials), provedor LDAP + outpost, grupo `serverscripts:admin`.
-5. **Pangolin:** Resource TCP no subdomínio e na porta escolhidos, com o site desta VM.
+5. **Pangolin:** Resource TCP em `scripts.didilv93.com`, na porta escolhida, com o site desta VM.
 6. **Cloudflare:** token restrito à zona, só permissão de DNS.
 7. **Subir:**
    ```bash
@@ -41,7 +41,7 @@ acesso a ele fica registrado (plano, decisão 12.18).
 ## 2. Depois de um reboot
 
 1. `ssh exec` (pelo Tailscale) e `sudo infra/unlock.sh`: destrava o LUKS, monta `/srv/exec`,
-   faz o *unseal* do OpenBao (se não for automático) e sobe os perfis.
+   faz o *unseal* do OpenBao e sobe os perfis.
 2. Sessões que estavam abertas foram encerradas pelo reboot; a API as marca como `failed` e avisa as
    pessoas. Sessões agendadas cujo horário passou durante a parada também são avisadas.
 

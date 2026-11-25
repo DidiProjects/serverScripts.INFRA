@@ -14,7 +14,7 @@ Como a plataforma é montada dentro da VM. O porquê das escolhas de produto est
 | Hipervisor | KVM/libvirt no Linux do servidor | a VM é a fronteira de confiança (não divide kernel com o resto) |
 | VM `exec` | Ubuntu Server 24.04 LTS, **24 vCPUs, ~110 GB** | o host fica com 4 threads e ~18 GB para o resto |
 | Disco de sistema da VM | 60 GB no SSD | SO, Docker, imagens, cache de `.sif` |
-| Disco de dados da VM | volume no HDD (tamanho a definir na fase 0), **LUKS** | `/srv/exec`: projetos, bancos, OpenBao, logs |
+| Disco de dados da VM | 300 GB em `qcow2` no HDD (cresce conforme o uso), **LUKS** | `/srv/exec`: projetos, bancos, OpenBao, logs |
 | Swap da VM | 8 GB no disco de sistema | evita OOM do host; não substitui memória |
 
 A VM é criada por `infra/cloud-init.yaml` e preparada por `infra/bootstrap.sh`, os dois
@@ -23,7 +23,8 @@ idempotentes. Em outro servidor, só mudam os tamanhos no `.env`.
 **Destravar o disco depois de um reboot:** a chave LUKS **não fica no servidor**. Depois de um
 reboot, o admin roda `infra/unlock.sh` por SSH (pelo Tailscale), digita a frase e os serviços
 sobem. Enquanto isso, a plataforma fica fora do ar, e é o preço de a chave não morar no disco.
-Alternativa a avaliar na fase 0: Clevis + Tang num segundo equipamento da rede.
+O mesmo script faz o *unseal* do OpenBao, com a chave guardada no disco cifrado (plano, decisão 12.19).
+Clevis + Tang (destravamento automático por um segundo equipamento da rede) foi descartado por ora.
 
 ---
 
