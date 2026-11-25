@@ -42,6 +42,19 @@ services:
       mariadb:
         condition: service_healthy
 
+  # One-shot at every start: cluster and classes (QoS) in accounting, idempotent.
+  slurm-setup:
+    <<: *slurm
+    profiles: [control]
+    command: [setup]
+    restart: "no"
+    volumes:
+      - ./config/slurm:/etc/slurm-templates:ro
+    networks: [control_net]
+    depends_on:
+      slurmdbd:
+        condition: service_started
+
   # The REST API the scripts-api uses (as each person, by JWT). control_net only: nothing else
   # reaches it.
   slurmrestd:

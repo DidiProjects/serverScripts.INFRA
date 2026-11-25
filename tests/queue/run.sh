@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Queue acceptance (roadmap PRs 1.2-1.4): the queue comes up from deploy/compose.yml; a person
+# Queue acceptance (roadmap PRs 1.2-1.5): the queue comes up from deploy/compose.yml; a person
 # not registered in accounting cannot run jobs; once registered, a job runs under that person's
 # uid and is recorded by slurmdbd; a job past its memory request is stopped by its cgroup;
-# slurmrestd answers only to valid JWTs and runs jobs as the token's person.
+# slurmrestd answers only to valid JWTs and runs jobs as the token's person; a session preempts
+# an AI batch, which is requeued, and is itself never preempted.
 #
 #   tests/queue/run.sh [slurm-image]
 #
@@ -157,5 +158,47 @@ out=$(compose exec -T slurmd cat /home/ana/rest.out)
 [ "$out" = ana ] || fail "REST job ran as '$out', expected ana"
 echo "ok: job submitted through slurmrestd ran as ana"
 unset TOKEN
+
+# 5. Classes (plan 5.7): an AI batch (fundo, llm) holding the whole node gives way to a session
+# (normal, ide): it gets SIGTERM, saves its progress and goes back to the queue.
+setup=$(compose ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}' | grep '^slurm-setup ' || true)
+[ "$setup" = "slurm-setup exited 0" ] || fail "slurm-setup: '$setup'"
+compose exec -T slurmctld sacctmgr -n -P show qos format=Name,Preempt | grep -qx 'normal|fundo' \
+  || fail "QoS normal does not preempt fundo"
+
+# shellcheck disable=SC2016  # the script runs in the job, not here
+batch=$(submit --partition=llm --qos=fundo --requeue --cpus-per-task="$(grep NODE_CPUS "$work/.env" | cut -d= -f2)" \
+  --mem=128M --output=/home/ana/batch.out --open-mode=append \
+  --wrap 'trap "echo saved; exit 0" TERM; echo started; for _ in $(seq 600); do sleep 1; done')
+for _ in $(seq 1 30); do
+  st=$(compose exec -T slurmctld squeue -h -j "$batch" -o %T)
+  [ "$st" = RUNNING ] && break
+  sleep 1
+done
+[ "$st" = RUNNING ] || fail "AI batch not running ($st)"
+
+session=$(submit --partition=ide --cpus-per-task=1 --mem=64M --wrap 'sleep 2')
+[ "$(wait_job "$session")" = COMPLETED ] || fail "session did not run while the batch held the node"
+
+info=$(compose exec -T slurmctld scontrol show job "$batch" -o)
+grep -qE 'Restarts=[1-9]' <<<"$info" || fail "AI batch was not requeued: $info"
+compose exec -T slurmd cat /home/ana/batch.out | grep -q saved \
+  || fail "AI batch got no SIGTERM to save its progress"
+compose exec -T slurmctld scancel "$batch"
+echo "ok: a session preempted the AI batch, which saved and went back to the queue"
+
+# Sessions are never preempted: a normal session holding the node is not displaced by alta.
+first=$(submit --partition=ide --qos=normal --cpus-per-task="$(grep NODE_CPUS "$work/.env" | cut -d= -f2)" \
+  --mem=64M --wrap 'sleep 20')
+for _ in $(seq 1 30); do
+  [ "$(compose exec -T slurmctld squeue -h -j "$first" -o %T)" = RUNNING ] && break
+  sleep 1
+done
+second=$(submit --partition=ide --qos=alta --cpus-per-task=1 --mem=64M --wrap true)
+sleep 5
+[ "$(compose exec -T slurmctld squeue -h -j "$first" -o %T)" = RUNNING ] || fail "a session was preempted"
+[ "$(compose exec -T slurmctld squeue -h -j "$second" -o %T)" = PENDING ] || fail "alta did not wait for the node"
+compose exec -T slurmctld scancel "$first" "$second"
+echo "ok: an alta session waits instead of preempting a running session"
 
 echo "queue: all checks passed"
