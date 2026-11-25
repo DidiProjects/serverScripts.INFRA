@@ -25,6 +25,13 @@ sacctmgr_i modify qos where name=alta set Priority=1000 Preempt=fundo PreemptMod
 sacctmgr_i modify qos where name=normal set Priority=100 Preempt=fundo PreemptMode=cluster
 sacctmgr_i modify qos where name=fundo set Priority=0 Preempt='' PreemptMode=requeue GraceTime=120
 
+# The scripts-api's operator identity: creates and removes reservations, ends sessions on the
+# admin's behalf. Its account cannot submit anything, so the identity never runs code.
+add account ops Description=operators Organization=exec MaxSubmitJobs=0
+sacctmgr_i modify account where name=ops set MaxSubmitJobs=0
+add user scripts-api DefaultAccount=ops AdminLevel=Operator
+sacctmgr_i modify user where name=scripts-api set AdminLevel=Operator
+
 # New accounts inherit from root: every person may use the three classes, normal by default; the
 # partitions decide which class goes where.
 sacctmgr_i modify account where name=root cluster=exec set QOS=alta,normal,fundo DefaultQOS=normal
