@@ -75,8 +75,10 @@ for svc in slurmctld slurmd; do
   done
   [ "$who" = "ana:*:10001:10001:ana:/home/ana:/bin/bash" ] || fail "$svc: ana from LDAP is '$who'"
 done
-groups=$(compose exec -T slurmd id -nG ana)
-grep -qw exec-proj-teste <<<"$groups" || fail "ana's project group missing: $groups"
+# id -nG exits 1 here: the personal primary group (gid = uid) is not a project group, so it has
+# no name in the VM. id prints both and succeeds.
+groups=$(compose exec -T slurmd id ana)
+grep -q '20001(exec-proj-teste)' <<<"$groups" || fail "ana's project group missing: $groups"
 compose exec -T slurmd getent group exec-proj-teste | grep -q ':20001:ana$'   || fail "project group not resolvable by getent"
 if compose exec -T slurmd getent passwd intruso >/dev/null; then fail "LDAP entry with a system uid accepted"; fi
 if compose exec -T slurmd getent group financeiro >/dev/null; then fail "non-project group leaked into the VM"; fi
