@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Starts munge, prepares the role and execs the Slurm daemon in the foreground.
 #
-#   entrypoint.sh slurmctld | slurmd
+#   entrypoint.sh slurmctld | slurmdbd | slurmd
 #
 # The munge key comes from the Compose secret munge_key (/run/secrets), never from the image.
 set -euo pipefail
 
-role=${1:?usage: entrypoint.sh slurmctld|slurmd}
+role=${1:?usage: entrypoint.sh slurmctld|slurmdbd|slurmd}
 
 log() { echo "entrypoint[$role]: $*"; }
 
@@ -66,6 +66,17 @@ case "$role" in
     chown slurm:slurm /var/spool/slurmctld /var/log/slurm
     log "starting"
     exec slurmctld -D
+    ;;
+  slurmdbd)
+    STORAGE_PASS=$(</run/secrets/mariadb_password)
+    export STORAGE_PASS
+    # shellcheck disable=SC2016  # the name is for envsubst, not for the shell
+    envsubst '${STORAGE_PASS}' </etc/slurm-templates/slurmdbd.conf.tmpl >/etc/slurm/slurmdbd.conf
+    unset STORAGE_PASS
+    chown slurm:slurm /etc/slurm/slurmdbd.conf /var/log/slurm
+    chmod 0600 /etc/slurm/slurmdbd.conf
+    log "starting"
+    exec slurmdbd -D
     ;;
   slurmd)
     prepare_cgroups
