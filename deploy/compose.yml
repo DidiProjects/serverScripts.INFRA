@@ -139,17 +139,17 @@ services:
       timeout: 5s
       retries: 30
 
-  # Privilege exception (docs/COMPONENTES.md): job cgroups need a writable cgroup v2 tree and
-  # SYS_ADMIN; NET_ADMIN is for the per-uid session firewall. No published ports, internal
-  # network only, and the VM isolates it from the host.
+  # Privilege exception (docs/COMPONENTES.md): the compute node, like a bare-metal HPC node, needs
+  # job cgroups, the per-uid session firewall, Apptainer's setuid starter (mount namespaces and
+  # loop devices for the .sif) and FUSE for the encrypted project folders. No published ports,
+  # internal network only, and the VM isolates it from the host.
   slurmd:
     <<: *slurm
     profiles: [compute]
     command: [slurmd]
     hostname: exec-node
     cgroup: private
-    cap_add: [SYS_ADMIN, NET_ADMIN]
-    security_opt: ["apparmor=unconfined"]
+    privileged: true
     volumes:
       - ${EXEC_ROOT}/slurm/d-spool:/var/spool/slurmd
       # IDE images (.sif), read-only for the sessions.
