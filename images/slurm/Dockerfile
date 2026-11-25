@@ -1,0 +1,65 @@
+# One image for every Slurm role (slurmctld, slurmd, slurmdbd, slurmrestd), chosen by the
+# Compose command. Slurm is built from source: Ubuntu's package is several releases behind and
+# slurmrestd v0.0.45, the API the platform talks to, needs 26.05.
+#
+# Neither SchedMD nor Apptainer publish checksums, so the SHA256 below were recorded on first
+# download (2026-11-25); a changed artifact fails the build.
+
+ARG UBUNTU=ubuntu:24.04
+
+FROM ${UBUNTU} AS build
+
+ARG SLURM_VERSION=26.05.6
+ARG SLURM_SHA256=386a0d624fa7c730cf4dfa9171bf6dc66b6816b5683242c5271879999a54a9a7
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# hadolint ignore=DL3008
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      build-essential bzip2 ca-certificates curl pkg-config python3 \
+      libmunge-dev libjwt-dev libjson-c-dev libhttp-parser-dev libyaml-dev libmariadb-dev \
+      libdbus-1-dev libhwloc-dev liblz4-dev libbpf-dev \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+RUN curl -fsSL -o slurm.tar.bz2 "https://download.schedmd.com/slurm/slurm-${SLURM_VERSION}.tar.bz2" \
+ && echo "${SLURM_SHA256}  slurm.tar.bz2" | sha256sum -c - \
+ && tar -xjf slurm.tar.bz2 --strip-components=1 \
+ && ./configure --prefix=/usr --sysconfdir=/etc/slurm --libdir=/usr/lib \
+      --with-jwt --with-json --with-http-parser --with-yaml --enable-slurmrestd \
+      --without-pmix --disable-debug \
+ && make -j"$(nproc)" \
+ && make install DESTDIR=/out \
+ && rm -rf /out/usr/share/doc /out/usr/share/man \
+ && find /out \( -name '*.a' -o -name '*.la' \) -delete
+
+
+FROM ${UBUNTU}
+
+ARG APPTAINER_VERSION=1.5.5
+ARG APPTAINER_SHA256=25095d3711504b3e8657dbb2e172ef8db9db43c4503d940c9c36b105db8dce77
+
+LABEL org.opencontainers.image.source=https://github.com/DidiProjects/serverScripts.INFRA
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# Fixed ids: the munge key and the state directories are shared across containers by uid.
+RUN groupadd --system --gid 990 slurm && useradd --system --uid 990 --gid slurm --no-create-home slurm
+
+# hadolint ignore=DL3008
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates curl munge libmunge2 libjwt2 libjson-c5 libhttp-parser2.9 libyaml-0-2 \
+      libmariadb3 libdbus-1-3 libhwloc15 liblz4-1 libbpf1 nftables \
+ && curl -fsSL -o /tmp/apptainer.deb \
+      "https://github.com/apptainer/apptainer/releases/download/v${APPTAINER_VERSION}/apptainer_${APPTAINER_VERSION}_amd64.deb" \
+ && echo "${APPTAINER_SHA256}  /tmp/apptainer.deb" | sha256sum -c - \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /tmp/apptainer.deb \
+ && rm -rf /tmp/apptainer.deb /var/lib/apt/lists/*
+
+COPY --from=build /out/ /
+
+RUN install -d -o slurm -g slurm /var/spool/slurmctld /var/spool/slurmd /var/log/slurm /run/slurm \
+ && install -d /etc/slurm \
+ && ldconfig
