@@ -95,4 +95,7 @@ virt-install \
   --noautoconsole
 
 virsh autostart "$VM_NAME"
-echo "create-vm: VM $VM_NAME created; find its address with: virsh domifaddr $VM_NAME"
+echo "create-vm: VM $VM_NAME created; find its address with: virsh domifaddr $VM_NAME --source lease"
+# virt-install runs the first boot with its install configuration, where a reboot powers the VM
+# off (seen 2026-11-25); the stored configuration restarts it from then on.
+echo "create-vm: the first reboot inside the VM powers it off: start it again with: virsh start $VM_NAME"
