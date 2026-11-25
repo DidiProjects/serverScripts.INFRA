@@ -1,0 +1,51 @@
+name: Lint
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Workflows
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+
+      - name: YAML
+        run: |
+          pip install yamllint==1.38.0
+          yamllint --strict .
+
+      # The runner ships shellcheck. Scripts here run as root on the VM, so warnings fail.
+      - name: Shell
+        run: |
+          mapfile -t scripts < <(git ls-files '*.sh')
+          if [ ${#scripts[@]} -gt 0 ]; then shellcheck --severity=warning "${scripts[@]}"; fi
+
+      - name: Dockerfiles
+        run: |
+          mapfile -t files < <(git ls-files '**/Dockerfile' 'Dockerfile')
+          for f in "${files[@]}"; do
+            docker run --rm -i hadolint/hadolint:v2.15.1 < "$f"
+          done
+
+      # Every service, every profile, with the example values: catches a broken compose.yml
+      # before it reaches the server.
+      - name: Compose
+        run: |
+          if [ -f deploy/compose.yml ]; then
+            cp deploy/.env.example deploy/.env
+            docker compose -f deploy/compose.yml --env-file deploy/.env --profile '*' config --quiet
+          fi

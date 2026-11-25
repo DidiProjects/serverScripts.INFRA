@@ -63,6 +63,21 @@ serverScripts.INFRA/
 └── docs/
 ```
 
+## Verificações do CI
+
+Em todo PR para `develop` e `main` (`.github/workflows/lint.yml`):
+
+| Verificação | Ferramenta |
+|---|---|
+| workflows | actionlint |
+| YAML | yamllint (`.yamllint.yml`) |
+| scripts | shellcheck, avisos reprovam |
+| Dockerfiles | hadolint |
+| Compose | `docker compose config` com todos os perfis e os valores do `.env.example` |
+
+Para rodar localmente: `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7` e
+`yamllint --strict .`.
+
 ## Relação com o repositório serverScripts
 
 O **serverScripts** original continua sendo a v2 (execuções disparadas pelo GitHub Actions) até a
