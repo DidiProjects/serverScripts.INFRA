@@ -99,8 +99,10 @@ case "$role" in
   slurmrestd)
     render_config
     log "starting"
-    # Refuses to run as root or SlurmUser; its own unprivileged user, JWT only.
-    SLURM_JWT=daemon exec setpriv --reuid=slurmrestd --regid=slurmrestd --init-groups       slurmrestd -a rest_auth/jwt 0.0.0.0:6820
+    # Refuses to run as root or SlurmUser; its own unprivileged user, JWT only. It also unshares
+    # a System V IPC namespace, which an unprivileged process in a container may not do (CI,
+    # 2026-11-25: "Operation not permitted"); the container already has a private IPC namespace.
+    SLURMRESTD_SECURITY=disable_unshare_sysv SLURM_JWT=daemon exec setpriv --reuid=slurmrestd --regid=slurmrestd --init-groups       slurmrestd -a rest_auth/jwt 0.0.0.0:6820
     ;;
   *)
     log "unknown role"
