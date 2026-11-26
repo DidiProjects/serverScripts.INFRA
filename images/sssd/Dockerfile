@@ -7,11 +7,8 @@ LABEL org.opencontainers.image.source=https://github.com/DidiProjects/serverScri
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# hadolint ignore=DL3008
-RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      sssd-ldap sssd-tools ldap-utils gettext-base ca-certificates \
- && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=bind,from=shared,target=/tmp/shared \
+    /tmp/shared/apt.sh sssd-ldap sssd-tools ldap-utils gettext-base ca-certificates
 
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

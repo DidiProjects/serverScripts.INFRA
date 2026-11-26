@@ -25,8 +25,8 @@ LABEL org.opencontainers.image.source=https://github.com/DidiProjects/serverScri
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-RUN --mount=type=bind,from=common,target=/tmp/ide-common \
-    /tmp/ide-common/apt.sh python3 python3-venv python3-dev build-essential git ca-certificates curl less nano \
+RUN --mount=type=bind,from=shared,target=/tmp/shared \
+    /tmp/shared/apt.sh python3 python3-venv python3-dev build-essential git ca-certificates curl less nano \
  && userdel --remove ubuntu
 
 RUN --mount=type=bind,from=common,target=/tmp/ide-common \
