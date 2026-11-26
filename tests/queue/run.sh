@@ -594,8 +594,16 @@ in_job() { # job command...; runs in the job's cgroup, as its owner
     srun --jobid="$job" --overlap --ntasks=1 --mem=0 "$@"
 }
 proxy_code() { # job; HTTP status of https://example.com through the egress-proxy, 000 if refused
-  in_job "$1" curl -s -o /dev/null -w '%{http_code}' --max-time 10 -x http://egress-proxy:3128 \
-    https://example.com/exec-path-check 2>/dev/null || true
+  local code
+  code=$(in_job "$1" curl -s -o /dev/null -w '%{http_code}' --max-time 10 -x http://egress-proxy:3128 \
+    https://example.com/exec-path-check 2>"$work/srun.err" || true)
+  echo "${code:-000}"
+}
+internet_diagnostics() { # what the node had when the check failed
+  cat "$work/srun.err" >&2 || true
+  compose exec -T slurmd sh -c 'nft list chain inet exec_sessions internet; \
+    find /sys/fs/cgroup -maxdepth 5 -type d -name "job_*"; cat /proc/1/cgroup' >&2 || true
+  compose logs --tail 20 slurmd >&2 || true
 }
 hub POST /users/ana/servers/teste '{"ide": "jupyter", "cpus": 1, "hours": 1, "qos": "normal", "account": "proj-teste", "internet": true}' >/dev/null
 wait_ready jupyter
@@ -610,8 +618,14 @@ for _ in $(seq 1 12); do
   [ "$code" != 000 ] && break
   sleep 5
 done
-case "$code" in 2??|3??|4??) ;; *) fail "the internet session could not go out through the proxy ($code)" ;; esac
-[ "$(proxy_code "$plain_job")" = 000 ] || fail "a job without internet reached the egress-proxy"
+case "$code" in
+  2??|3??|4??) ;;
+  *) internet_diagnostics; fail "the internet session could not go out through the proxy ($code)" ;;
+esac
+# The plain job can run commands (it reaches the hub's API), so its 000 below is the firewall.
+hub_code=$(in_job "$plain_job" curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://jupyterhub:8081/hub/api || true)
+[ "$hub_code" = 200 ] || { internet_diagnostics; fail "could not run a command in the plain job ($hub_code)"; }
+[ "$(proxy_code "$plain_job")" = 000 ] || { internet_diagnostics; fail "a job without internet reached the egress-proxy"; }
 compose exec -T slurmd sh -c "tr '\0' '\n' </proc/\$(pgrep -f jupyterhub-singleuser | head -1)/environ" \
   | grep -q '^HTTPS_PROXY=http://egress-proxy:3128$' || fail "the internet session has no proxy in its environment"
 logged=$(compose logs --no-log-prefix egress-proxy 2>/dev/null)
