@@ -22,6 +22,8 @@ RUN apt-get update \
  && rm -rf /tmp/code-server.deb /var/lib/apt/lists/* \
  && for u in rstudio ubuntu; do if id "$u" >/dev/null 2>&1; then userdel --remove "$u" 2>/dev/null; fi; done
 
+# "common" is a bake named context, not a stage.
+# hadolint ignore=DL3022
 COPY --from=common requirements.txt /tmp/ide-requirements.txt
 RUN python3 -m venv /opt/ide \
  && /opt/ide/bin/pip install --no-cache-dir -r /tmp/ide-requirements.txt \

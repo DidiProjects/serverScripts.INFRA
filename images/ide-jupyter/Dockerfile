@@ -16,6 +16,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && userdel --remove ubuntu
 
+# "common" is a bake named context, not a stage.
+# hadolint ignore=DL3022
 COPY --from=common requirements.txt /tmp/ide-requirements.txt
 RUN python3 -m venv /opt/ide \
  && /opt/ide/bin/pip install --no-cache-dir -r /tmp/ide-requirements.txt "jupyterlab==${JUPYTERLAB_VERSION}" \
