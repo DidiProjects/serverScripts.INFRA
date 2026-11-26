@@ -185,8 +185,10 @@ projeto montado (só `.libs/`), rede só para o `pkg-proxy`. Script em
 - Por construção não aceitam envio: publicar um pacote com os dados é impossível, sem inspeção TLS
   nem CA interna nas imagens.
 - Os IDEs já vêm apontados para eles (`pip.conf`, `.npmrc`, `Rprofile.site`).
-- **Registro:** cada pacote baixado vira evento para `POST /internal/egress/events` (sessão,
-  pacote, versão).
+- **Registro:** cada requisição aos espelhos vira registro para `POST /internal/egress/events`,
+  pelo `egress-log`: origem pública (`pypi.org`, `registry.npmjs.org`, `p3m.dev`), método, bytes e
+  decisão (tentativa de publicar = `blocked`, motivo `method`). Nunca o caminho nem o pacote, e
+  sem sessão: todas chegam a `pacotes` pelo mesmo endereço do nó.
 
 ### `git-gateway` (próprio, `services/git-gateway/`)
 - **Faz:** Git por HTTP inteligente para as sessões, só com os repositórios vinculados ao projeto.
@@ -211,9 +213,28 @@ projeto montado (só `.libs/`), rede só para o `pkg-proxy`. Script em
   `session-firewall.nft`, com uma regra `socket cgroupv2` por job dessa partição. Outro job da
   mesma pessoa, sem internet, não alcança o proxy. A pessoa não tem como se marcar: só a API
   submete sessões.
+- **Que job é:** o `Prolog` do nó gera um token aleatório por job da `ide-net` e o deixa em
+  `/run/exec-notice/<job>/proxy-token` (o hub monta `http://job<id>:<token>@egress-proxy:3128`)
+  e no volume `egress_tokens`, que o proxy lê. O `job-auth.pl` (helper de autenticação do Squid)
+  confere; o `Epilog` apaga. Token errado é recusado (`407`) e registrado sem job. O firewall
+  continua sendo quem decide quem alcança o proxy; o token só diz qual job é.
 - **Imagem:** `ubuntu/squid` (Squid 7.2, fixado por *digest*), rodando o `squid-gnutls` direto,
-  sem o pebble da imagem, para o registro chegar ao `docker logs`.
-- **Registro:** domínio, bytes enviados e recebidos, sessão; nunca o caminho dentro do HTTPS.
+  sem o pebble da imagem, para o registro chegar ao `docker logs`; como o usuário `proxy`
+  (13:13), o grupo que lê os tokens.
+- **Registro:** job, domínio, método, bytes enviados e recebidos, decisão; nunca o caminho. Vai ao
+  `docker logs` e, pelo `log-forward.pl` (`logfile_daemon`), ao `egress-log`.
+
+### `egress-log` (próprio, `images/egress-log/`)
+- **Faz:** leva os registros da camada de saída à API (roadmap 3.5). `pkg-proxy` (syslog do
+  nginx) e `egress-proxy` mandam um datagrama por requisição aos sockets Unix do volume
+  `egress_log`; ele manda lotes assinados (HMAC, `internal_hmac.key`) a cada 5 s para
+  `EGRESS_EVENTS_URL`.
+- **API fora:** o lote fica na fila e volta na rodada seguinte; a fila tem limite (20 000
+  registros), e o que sai dela é contado no log. Coletor parado perde os registros desse tempo; os
+  proxies nunca esperam por ele.
+- **Rede:** só `control_net` (a API). Sem internet, sem `compute_net`.
+- **Testes:** unitários em `images/egress-log/test_egress_log.py`, rodados na própria imagem pelo
+  `smoke.sh`.
 
 ---
 
