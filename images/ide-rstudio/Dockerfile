@@ -12,8 +12,11 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # rocker's "rstudio" user and the base "ubuntu" user are removed: a session sees no home but its
 # project's.
+# rocker images are pinned by digest and age: their packages are brought up to date here (Trivy,
+# 2026-11-26: 89 fixed critical CVEs in linux-libc-dev of rocker/rstudio 4.5.2).
 # hadolint ignore=DL3008
 RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-venv \
  && rm -rf /var/lib/apt/lists/* \
  && for u in rstudio ubuntu; do if id "$u" >/dev/null 2>&1; then userdel --remove "$u" 2>/dev/null; fi; done

@@ -161,7 +161,7 @@ Todas:
 |---|---|---|
 | Servidor do JupyterHub (os três IDEs) | `/files/`, `/nbconvert/`, `/view/`; `/proxy/<porta>` (serviria qualquer coisa iniciada no terminal) | extensão `exec_guard` e `ServerProxy.host_allowlist` |
 | JupyterLab | comandos "Download" do menu e do navegador de arquivos | `labconfig/page_config.json` |
-| RStudio | download no painel Files; publicar (RPubs, Connect, apresentações) | `rsession.conf`: `allow-file-downloads=0`, `allow-*publish*=0` |
+| RStudio | download no painel Files; publicar (RPubs, Connect) | `rsession.conf`: `allow-file-downloads=0`, `allow-publish=0`, `allow-external-publish=0` |
 | VS Code | "Download..." no explorador | `code-server --disable-file-downloads` |
 
 Fica aberto, por natureza: o que aparece na tela (copiar, imprimir, *print screen*) e a API de
