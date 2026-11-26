@@ -427,9 +427,12 @@ ana_token=$(compose exec -T jupyterhub jupyterhub token -f /etc/jupyterhub/jupyt
 [ -n "$ana_token" ] || fail "the hub made no token for ana"
 open_ide() { # path marker; the IDE's page through the hub's proxy, with ana's token
   local code=""
-  # The first request starts rserver or code-server, which takes a few seconds.
+  # The first request starts rserver or code-server, which takes a few seconds. Redirects are
+  # followed with a cookie jar, like a browser: RStudio's --auth-none still signs in through
+  # /auth-sign-in, which sets its cookie and sends back to the page (CI, 2026-11-26: 302).
   for _ in $(seq 1 30); do
-    code=$(compose exec -T slurmctld curl -s -o /tmp/ide.out -w '%{http_code}'       -H "Authorization: token $ana_token" "http://jupyterhub:8000/user/ana/teste$1")
+    code=$(compose exec -T slurmctld curl -s -L -c /tmp/ide.jar -b /tmp/ide.jar -o /tmp/ide.out \
+      -w '%{http_code}' -H "Authorization: token $ana_token" "http://jupyterhub:8000/user/ana/teste$1")
     [ "$code" = 200 ] && compose exec -T slurmctld grep -q "$2" /tmp/ide.out && return 0
     sleep 2
   done
