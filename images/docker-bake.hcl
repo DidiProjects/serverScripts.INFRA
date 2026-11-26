@@ -13,7 +13,7 @@ variable "TAG" {
 }
 
 group "default" {
-  targets = ["slurm", "sssd", "jupyterhub", "ide-jupyter"]
+  targets = ["slurm", "sssd", "jupyterhub", "ide-jupyter", "ide-rstudio", "ide-vscode"]
 }
 
 target "slurm" {
@@ -32,7 +32,21 @@ target "jupyterhub" {
   tags     = ["${REGISTRY}/serverscripts-jupyterhub:${TAG}"]
 }
 
+# The IDE images share the single-user side (images/ide-common) as a named context.
 target "ide-jupyter" {
-  context = "images/ide-jupyter"
-  tags    = ["${REGISTRY}/serverscripts-ide-jupyter:${TAG}"]
+  context  = "images/ide-jupyter"
+  contexts = { common = "images/ide-common" }
+  tags     = ["${REGISTRY}/serverscripts-ide-jupyter:${TAG}"]
+}
+
+target "ide-rstudio" {
+  context  = "images/ide-rstudio"
+  contexts = { common = "images/ide-common" }
+  tags     = ["${REGISTRY}/serverscripts-ide-rstudio:${TAG}"]
+}
+
+target "ide-vscode" {
+  context  = "images/ide-vscode"
+  contexts = { common = "images/ide-common" }
+  tags     = ["${REGISTRY}/serverscripts-ide-vscode:${TAG}"]
 }
