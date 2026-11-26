@@ -128,7 +128,9 @@ submit() { # args for sbatch; prints the job id
   local who=${AS:-ana} uid
   # docker exec -u resolves names from /etc/passwd only, not through sssd: pass the uid.
   uid=$(compose exec -T slurmd id -u "$who")
-  compose exec -T -u "$uid" -w "/home/$who" slurmd sbatch --parsable "$@"
+  # From the controller's container: on the node, the session firewall (roadmap 3.1) keeps
+  # people away from slurmctld, as it should; in production only the scripts-api submits.
+  compose exec -T -u "$uid" -w /tmp slurmctld sbatch --parsable --chdir="/home/$who" "$@"
 }
 wait_job() { # id -> final state
   local id=$1 st
