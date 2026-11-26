@@ -155,6 +155,8 @@ services:
       - ${EXEC_ROOT}/slurm/d-spool:/var/spool/slurmd
       # IDE images (.sif), read-only for the sessions.
       - ${EXEC_ROOT}/images:/srv/exec/images:ro
+      # Project folders; each session sees only its own, as home (gocryptfs mounts come in 4.2).
+      - ${EXEC_ROOT}/projects:/srv/exec/projects
       - sss_pipes:/var/lib/sss/pipes
       - sss_mc:/var/lib/sss/mc:ro
       - ${EXEC_ROOT}/slurm-logs:/var/log/slurm
