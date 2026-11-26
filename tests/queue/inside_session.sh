@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Run inside a session (same Apptainer call as the job, as the person): what the IDE's terminal
 # can and cannot reach (plan: "sessão não vê o servidor"). Prints "confined" when every check holds.
 set -u
