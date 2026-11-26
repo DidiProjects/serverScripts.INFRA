@@ -16,11 +16,15 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && userdel --remove ubuntu
 
-# "common" is a bake named context, not a stage.
-# hadolint ignore=DL3022
-COPY --from=common requirements.txt /tmp/ide-requirements.txt
-RUN python3 -m venv /opt/ide \
- && /opt/ide/bin/pip install --no-cache-dir -r /tmp/ide-requirements.txt "jupyterlab==${JUPYTERLAB_VERSION}" \
- && rm /tmp/ide-requirements.txt
+RUN --mount=type=bind,from=common,target=/tmp/ide-common \
+    /tmp/ide-common/install.sh "jupyterlab==${JUPYTERLAB_VERSION}"
 
-ENV PATH=/opt/ide/bin:$PATH
+# Download commands off in the interface; the server side is closed by exec_guard.
+COPY page_config.json /etc/jupyter/labconfig/page_config.json
+COPY jupyter_lab_config.py /etc/jupyter/jupyter_lab_config.py
+
+# Config only from the image (a ~/.jupyter in the project is never read) and no user site
+# packages shadowing the server's.
+ENV PATH=/opt/ide/bin:$PATH \
+    JUPYTER_CONFIG_DIR=/etc/jupyter \
+    PYTHONNOUSERSITE=1
