@@ -14,3 +14,13 @@ cat "$here/notice.bashrc" >>/etc/bash.bashrc
 # in that project then crashed on the read-only /etc/jupyter (CI, 2026-11-26). The marker
 # present tells it there is nothing to do.
 touch /etc/jupyter/migrated
+# Packages come from the internal mirrors, in every session (plan decision 12.24).
+cat >/etc/pip.conf <<'CONF'
+[global]
+index-url = http://pacotes:8080/pypi/root/pypi/+simple/
+trusted-host = pacotes
+CONF
+# R, where the image has it.
+if command -v R >/dev/null 2>&1; then
+  cat "$here/repos.Rprofile" >>"$(R RHOME)/etc/Rprofile.site"
+fi

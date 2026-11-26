@@ -29,7 +29,8 @@ COPY session-notice /usr/lib/code-server/lib/vscode/extensions/exec-session-noti
 COPY jupyter_server_config.py /usr/local/etc/jupyter/jupyter_server_config.py
 
 # Config only from the image (a ~/.jupyter in the project is never read) and no user site
-# packages shadowing the server's.
+# packages shadowing the server's; npm, where a person installs it, uses the internal mirror.
 ENV PATH=/opt/ide/bin:$PATH \
     JUPYTER_CONFIG_DIR=/etc/jupyter \
-    PYTHONNOUSERSITE=1
+    PYTHONNOUSERSITE=1 \
+    NPM_CONFIG_REGISTRY=http://pacotes:8080/npm/

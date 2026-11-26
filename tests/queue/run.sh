@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Queue acceptance (roadmap 0.3, 1.2-1.6, 2.1-2.6, 3.1): the queue comes up from deploy/compose.yml with people
+# Queue acceptance (roadmap 0.3, 1.2-1.6, 2.1-2.6, 3.1-3.2): the queue comes up from deploy/compose.yml with people
 # from a test LDAP shaped like authentik's outpost; a person
 # not registered in accounting cannot run jobs; once registered, a job runs under that person's
 # uid and is recorded by slurmdbd; a job past its memory request is stopped by its cgroup;
@@ -17,6 +17,7 @@ image=${1:-serverscripts-slurm:dev}
 # the whole stack.
 sssd_image=${SSSD_IMAGE:-}
 hub_image=${JUPYTERHUB_IMAGE:-serverscripts-jupyterhub:dev}
+devpi_image=${DEVPI_IMAGE:-serverscripts-devpi:dev}
 declare -A ide_images=(
   [jupyter]=${IDE_JUPYTER_IMAGE:-serverscripts-ide-jupyter:dev}
   [rstudio]=${IDE_RSTUDIO_IMAGE:-serverscripts-ide-rstudio:dev}
@@ -70,6 +71,7 @@ fi
 cat >"$work/.env" <<EOF
 EXEC_ROOT=$work/exec
 SLURM_IMAGE=$image
+DEVPI_IMAGE=$devpi_image
 SCRIPTS_API_EVENTS_URL=http://scripts-api:8000/internal/slurm/events
 SSSD_IMAGE=$sssd_image
 JUPYTERHUB_IMAGE=$hub_image
@@ -84,7 +86,7 @@ LDAP_USER_OBJECT_CLASS=posixAccount
 LDAP_GROUP_OBJECT_CLASS=groupOfNames
 EOF
 
-compose --profile control --profile compute --profile ide up -d
+compose --profile control --profile compute --profile ide --profile egress up -d
 
 # 0. Identity (roadmap 0.3): people and project groups come from LDAP through sssd, in the
 # controller and in the node alike.
@@ -128,7 +130,9 @@ submit() { # args for sbatch; prints the job id
   local who=${AS:-ana} uid
   # docker exec -u resolves names from /etc/passwd only, not through sssd: pass the uid.
   uid=$(compose exec -T slurmd id -u "$who")
-  compose exec -T -u "$uid" -w "/home/$who" slurmd sbatch --parsable "$@"
+  # From the controller's container: on the node, the session firewall (roadmap 3.1) keeps
+  # people away from slurmctld, as it should; in production only the scripts-api submits.
+  compose exec -T -u "$uid" -w /tmp slurmctld sbatch --parsable --chdir="/home/$who" "$@"
 }
 wait_job() { # id -> final state
   local id=$1 st
@@ -569,5 +573,14 @@ compose exec -T slurmctld scontrol update jobid="$sess" TimeLimit=$(( ($(date +%
 wait_notice end5-
 echo "ok: the last five minutes win over every other notice"
 stop_session
+
+# 13. Packages (roadmap 3.2, plan decision 12.24): from inside a session, as ana, pip, R and npm
+# get packages through the internal mirrors at pacotes:8080; publishing is refused and the
+# mirrors' upstreams are not reachable directly.
+inside=$(compose exec -T slurmd runuser -u ana -- sh -c 'apptainer exec --containall --cleanenv \
+  --home /srv/exec/projects/teste:/home/teste /srv/exec/images/ide-vscode.sif sh -s' \
+  <"$here/inside_packages.sh" 2>&1 || true)
+[ "$(tail -1 <<<"$inside")" = packages ] || fail "packages inside the session: $inside"
+echo "ok: pip, R and npm install through the mirrors; publishing and direct internet are refused"
 
 echo "queue: all checks passed"

@@ -20,9 +20,10 @@ RUN --mount=type=bind,from=common,target=/tmp/ide-common \
     /tmp/ide-common/install.sh "jupyter-rsession-proxy==${RSESSION_PROXY_VERSION}"
 
 # Session notices in RStudio (notice.Rprofile); later comes from the image's CRAN (Posit's
-# binaries for this Ubuntu).
+# binaries for this Ubuntu), named here because Rprofile.site already points R at the sessions'
+# mirror, which does not exist at build time.
 COPY notice.Rprofile /tmp/notice.Rprofile
-RUN install2.r --error --skipinstalled later \
+RUN install2.r --error --skipinstalled -r "$CRAN" later \
  && cat /tmp/notice.Rprofile >>"$(R RHOME)/etc/Rprofile.site" \
  && rm /tmp/notice.Rprofile
 
@@ -31,7 +32,8 @@ RUN install2.r --error --skipinstalled later \
 COPY rsession.conf /etc/rstudio/rsession.conf
 
 # Config only from the image (a ~/.jupyter in the project is never read) and no user site
-# packages shadowing the server's.
+# packages shadowing the server's; npm, where a person installs it, uses the internal mirror.
 ENV PATH=/opt/ide/bin:$PATH \
     JUPYTER_CONFIG_DIR=/etc/jupyter \
-    PYTHONNOUSERSITE=1
+    PYTHONNOUSERSITE=1 \
+    NPM_CONFIG_REGISTRY=http://pacotes:8080/npm/
