@@ -18,7 +18,8 @@ from importlib.metadata import entry_points
 names = [e.name for e in entry_points(group=\"jupyter_serverproxy_servers\")]
 assert names == [\"rstudio\"], names
 "
-rsession_help=$(/usr/lib/rstudio-server/bin/rsession --help)
+# rserver normally hands rsession the path to libR.
+rsession_help=$(LD_LIBRARY_PATH="$(R RHOME)/lib" /usr/lib/rstudio-server/bin/rsession --help)
 for option in $(cut -d= -f1 /etc/rstudio/rsession.conf); do
   grep -q -- "--$option" <<<"$rsession_help" || { echo "rsession does not know $option"; exit 1; }
 done
