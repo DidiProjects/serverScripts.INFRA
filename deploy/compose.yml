@@ -203,6 +203,23 @@ services:
       - pkg_verdaccio:/verdaccio/storage
     networks: [egress_net]
 
+  # Free internet for sessions of projects the admin opened (plan decision 12.24); the node's
+  # firewall lets only those jobs reach it.
+  egress-proxy:
+    image: ubuntu/squid:7.2-26.04_edge@sha256:0f1f416ce714f39f439532fb32cc5cd45cf285d56824662a0bd0ea3d6b8e3317
+    profiles: [egress]
+    restart: unless-stopped
+    # Squid itself, not the image's pebble/tail wrapper: its log then reaches docker logs
+    # (measured: through pebble, the access log never showed).
+    entrypoint: [/usr/sbin/squid-gnutls]
+    command: [-f, /etc/squid/squid.conf, -NYC]
+    volumes:
+      - ./config/egress/squid.conf:/etc/squid/squid.conf:ro
+    networks:
+      compute_net:
+        aliases: [egress-proxy]
+      egress_net: {}
+
 volumes:
   sss_pipes:
   sss_mc:
