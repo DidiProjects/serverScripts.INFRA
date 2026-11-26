@@ -5,8 +5,9 @@
 #
 #   session-notice.sh <job id> <file>
 #
-# Runs in the background of the session's batch script, on the node, as the person; the file's
-# folder is bound read-only into the session at /run/exec. Format, read by every IDE: first line
+# Run every 30 s by slurmd's entrypoint, as root on the node, for each job's folder made by
+# session-prolog.sh; the folder is bound read-only into the session at /run/exec. The person never
+# queries Slurm (roadmap 3.1). Format, read by every IDE: first line
 # an id (a new id is a new notice), second line the message. Empty file: nothing to say.
 set -u
 
