@@ -13,7 +13,9 @@ RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       python3 python3-venv nodejs ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-RUN python3 -m venv /build && /build/bin/pip install --no-cache-dir "jupyterlab==${JUPYTERLAB_VERSION}"
+# Since JupyterLab 4.6, "jupyter labextension build" comes from jupyter-builder.
+RUN python3 -m venv /build && /build/bin/pip install --no-cache-dir \
+      "jupyterlab==${JUPYTERLAB_VERSION}" "jupyter-builder==1.3.0"
 COPY session-notice /src
 WORKDIR /src
 RUN /build/bin/jlpm install && /build/bin/jupyter labextension build .
