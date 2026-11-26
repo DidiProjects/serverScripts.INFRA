@@ -45,6 +45,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The IDE images, loaded into Docker and then converted to .sif, outgrow the runner's free
+      # disk (CI, 2026-11-26: "no space left on device" building ide-rstudio.sif). The runner's
+      # preinstalled SDKs are never used here.
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          df -h /
+
       - uses: docker/setup-buildx-action@v3
 
       - name: Build
