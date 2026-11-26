@@ -165,6 +165,8 @@ services:
       - sss_pipes:/var/lib/sss/pipes
       - sss_mc:/var/lib/sss/mc:ro
       - ${EXEC_ROOT}/slurm-logs:/var/log/slurm
+      # Tokens of the internet jobs, which the egress-proxy checks (session-prolog.sh).
+      - egress_tokens:/run/egress-tokens
     networks:
       compute_net:
         aliases: [exec-node]
@@ -181,6 +183,7 @@ services:
     volumes:
       - ./config/pkg/nginx.conf:/etc/nginx/nginx.conf:ro
       - pkg_p3m:/var/cache/pkg/p3m
+      - egress_log:/run/egress-log:ro
     networks:
       compute_net:
         aliases: [pacotes]
@@ -210,15 +213,35 @@ services:
     profiles: [egress]
     restart: unless-stopped
     # Squid itself, not the image's pebble/tail wrapper: its log then reaches docker logs
-    # (measured: through pebble, the access log never showed).
+    # (measured: through pebble, the access log never showed). As the image's proxy user, whose
+    # group may read the tokens (session-prolog.sh); the image's default uid has no fixed group.
+    user: "13:13"
     entrypoint: [/usr/sbin/squid-gnutls]
-    command: [-f, /etc/squid/squid.conf, -NYC]
+    command: [-f, /etc/squid/egress/squid.conf, -NYC]
     volumes:
-      - ./config/egress/squid.conf:/etc/squid/squid.conf:ro
+      - ./config/egress:/etc/squid/egress:ro
+      # Each internet job's token, written by the node's Prolog (job-auth.pl).
+      - egress_tokens:/run/egress-tokens:ro
+      - egress_log:/run/egress-log:ro
     networks:
       compute_net:
         aliases: [egress-proxy]
       egress_net: {}
+
+  # The egress layer's records to the scripts-api (roadmap 3.5): pkg-proxy and egress-proxy log to
+  # its sockets in the egress_log volume; it posts signed batches. No network but the API's.
+  egress-log:
+    image: ${EGRESS_LOG_IMAGE:?set EGRESS_LOG_IMAGE in deploy/.env}
+    profiles: [egress]
+    restart: unless-stopped
+    read_only: true
+    secrets: [internal_hmac_key]
+    environment:
+      # Empty: the records are read and dropped (stacks without the API).
+      EGRESS_EVENTS_URL: ${EGRESS_EVENTS_URL:-}
+    volumes:
+      - egress_log:/run/egress-log
+    networks: [control_net]
 
 volumes:
   sss_pipes:
@@ -227,6 +250,9 @@ volumes:
   pkg_p3m:
   pkg_devpi:
   pkg_verdaccio:
+  # Runtime only, nothing of a project: the egress-proxy's per-job tokens and egress-log's sockets.
+  egress_tokens:
+  egress_log:
 
 secrets:
   ldap_bind_password:
@@ -239,7 +265,7 @@ secrets:
     file: ${EXEC_ROOT}/secrets/mariadb.password
   jwt_key:
     file: ${EXEC_ROOT}/secrets/jwt_hs256.key
-  # HMAC key of the API's internal routes (job events now, the egress layer later), hex.
+  # HMAC key of the API's internal routes (job events, the egress layer's records), hex.
   internal_hmac_key:
     file: ${EXEC_ROOT}/secrets/internal_hmac.key
 

@@ -11,10 +11,10 @@ my $dir = '/run/egress-tokens';
 sub unescape { my $s = shift; $s =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge; return $s; }
 
 sub same {
-  my ($a, $b) = @_;
-  return 0 unless length $a == length $b;
+  my ($x, $y) = @_;
+  return 0 unless length $x == length $y;
   my $diff = 0;
-  $diff |= ord(substr $a, $_, 1) ^ ord(substr $b, $_, 1) for 0 .. length($a) - 1;
+  $diff |= ord(substr $x, $_, 1) ^ ord(substr $y, $_, 1) for 0 .. length($x) - 1;
   return $diff == 0;
 }
 
