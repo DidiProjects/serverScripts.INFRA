@@ -98,7 +98,11 @@ class ExecSpawner(SlurmSpawner):
         if not _NAME.match(self.name or ""):
             raise ValueError(f"server name (project) must match {_NAME.pattern}")
         self.req_project = self.name
-        self.req_partition = "ide"
+        # Internet: only for projects the admin opened (plan decision 12.24); the API decides.
+        internet = o.get("internet", False)
+        if not isinstance(internet, bool):
+            raise ValueError("user_options.internet must be true or false")
+        self.req_partition = "ide-net" if internet else "ide"
         self.req_nprocs = str(_int(o, "cpus", 1, 64))
         # No memory option: each core carries a fixed share, set by the partition (decision 12.22).
         if "memory_mb" in o:
@@ -154,7 +158,13 @@ notice_bind=()
 if [ -d "/run/exec-notice/$SLURM_JOB_ID" ]; then
   notice_bind=(--bind "/run/exec-notice/$SLURM_JOB_ID:/run/exec:ro")
 fi
-# The project folder is the only host path in the session, as its home.
+# Internet sessions (partition ide-net) go out through the egress-proxy, which the node's
+# firewall opens to this job only; everything else stays as for any session.
+{% if partition == "ide-net" %}for var in HTTP_PROXY HTTPS_PROXY http_proxy https_proxy; do
+  export "APPTAINERENV_${var}=http://egress-proxy:3128"
+done
+export APPTAINERENV_NO_PROXY=pacotes,jupyterhub,localhost,127.0.0.1 APPTAINERENV_no_proxy=pacotes,jupyterhub,localhost,127.0.0.1
+{% endif %}# The project folder is the only host path in the session, as its home.
 apptainer exec --containall --cleanenv --home "$project_dir:/home/{{project}}" \
   "${notice_bind[@]}" /srv/exec/images/ide-{{ide}}.sif {{cmd}}
 {{epilogue}}

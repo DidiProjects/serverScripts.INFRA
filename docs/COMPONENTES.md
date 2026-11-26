@@ -203,13 +203,16 @@ projeto montado (só `.libs/`), rede só para o `pkg-proxy`. Script em
 - **Testes:** unitários do hook; e2e de saída.
 
 ### `egress-proxy`
-- **Imagem:** Squid oficial.
 - **Faz:** internet livre para as sessões de projetos que o admin liberou (decisão 12.24 do
   plano), só por `CONNECT` e HTTP comum, sem abrir o HTTPS.
-- **Quem passa:** o firewall do nó (`session-firewall.nft`) só abre a porta do proxy para o cgroup
-  do job de um projeto liberado; a marca vai no job, escrita pelo hub a partir dos `user_options`
-  que a API envia, e o `Prolog` do nó a aplica. A pessoa não tem como se marcar: só a API submete
-  sessões.
+- **Quem passa:** só o cgroup do job de uma sessão de projeto liberado. A API manda
+  `user_options.internet`; o hub põe o job na partição `ide-net` (mesmos limites da `ide`) e
+  passa `HTTPS_PROXY` à sessão; o loop do `slurmd` reconstrói a cada 30 s a cadeia `internet` do
+  `session-firewall.nft`, com uma regra `socket cgroupv2` por job dessa partição. Outro job da
+  mesma pessoa, sem internet, não alcança o proxy. A pessoa não tem como se marcar: só a API
+  submete sessões.
+- **Imagem:** `ubuntu/squid` (Squid 7.2, fixado por *digest*), rodando o `squid-gnutls` direto,
+  sem o pebble da imagem, para o registro chegar ao `docker logs`.
 - **Registro:** domínio, bytes enviados e recebidos, sessão; nunca o caminho dentro do HTTPS.
 
 ---

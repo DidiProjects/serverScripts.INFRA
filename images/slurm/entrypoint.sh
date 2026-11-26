@@ -63,15 +63,43 @@ prepare_cgroups() {
   log "cgroups ready: $(cat "$root/cgroup.subtree_control")"
 }
 
-# Every 30 s, as root, each running job's notice from Slurm's view of it (session-notice.sh); the
-# folders come from the node's Prolog and go with its Epilog.
-notice_loop() {
-  local dir
+# The cgroup of a job on this node, relative to /sys/fs/cgroup, read from one of its processes:
+# the job's own cgroup when the path has one (job_<id>), else that process's. Looking for a
+# directory named job_<id> found nothing in CI (2026-11-26); the process's own cgroup file is the
+# source of truth.
+job_cgroup() {
+  local pid path
+  pid=$(scontrol listpids "$1" 2>/dev/null | awk 'NR > 1 && $1 ~ /^[0-9]+$/ { print $1; exit }')
+  [ -n "$pid" ] && path=$(cut -d: -f3- "/proc/$pid/cgroup" 2>/dev/null) && [ -n "$path" ] || return 1
+  case "$path" in
+    */job_"$1"/*) path=${path%%/job_"$1"/*}/job_$1 ;;
+  esac
+  echo "${path#/}"
+}
+
+# Every 30 s, as root, for each job on the node (folders from the node's Prolog, gone with its
+# Epilog): its notice from Slurm's view of it (session-notice.sh), and, for jobs in partition
+# ide-net, the firewall rule that lets their cgroup reach the egress-proxy. The rules are rebuilt
+# in one nft transaction; a job that ended in between makes it fail, and the next round retries.
+session_loop() {
+  local dir job cgroup rules error depth level
   while sleep 30; do
+    rules="flush chain inet exec_sessions internet"
     for dir in /run/exec-notice/*/; do
       [ -d "$dir" ] || continue
-      /usr/local/libexec/exec/session-notice.sh "$(basename "$dir")" "${dir}notice" || true
+      job=$(basename "$dir")
+      /usr/local/libexec/exec/session-notice.sh "$job" "${dir}notice" || true
+      scontrol show job "$job" -o 2>/dev/null | grep -q " Partition=ide-net " || continue
+      cgroup=$(job_cgroup "$job") || continue
+      # nft's level counts from the host's cgroup root, which this container (its own cgroup
+      # namespace) cannot see: its depth there is unknown. The job's cgroup id exists at one
+      # level only, so one rule per candidate level matches exactly once.
+      depth=$(( $(tr -cd / <<<"$cgroup" | wc -c) + 1 ))
+      for level in $(seq "$depth" $(( depth + 8 ))); do
+        rules+=$'\n'"add rule inet exec_sessions internet socket cgroupv2 level $level \"$cgroup\" tcp dport 3128 accept"
+      done
     done
+    error=$(nft -f - <<<"$rules" 2>&1) || log "internet rules not applied this round: $error"
   done
 }
 
@@ -119,7 +147,7 @@ case "$role" in
     # Sessions share this network namespace: without the rules, no node (fail closed).
     nft -f /usr/local/libexec/exec/session-firewall.nft || { log "session firewall not loaded"; exit 1; }
     log "session firewall loaded"
-    notice_loop &
+    session_loop &
     # Configless: slurm.conf and cgroup.conf come from slurmctld, so the node never needs a copy.
     log "starting"
     exec slurmd -D --conf-server "${SLURMCTLD_HOST:-slurmctld}"
