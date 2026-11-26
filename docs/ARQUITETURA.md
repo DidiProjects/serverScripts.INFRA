@@ -79,7 +79,7 @@ antes do `slurmd`; sem as regras, o nó não sobe), filtrando pelo **uid de quem
 | Origem | Destino permitido |
 |---|---|
 | uids de sistema (`slurmd`, root, `munge`) | tudo (`slurmctld`, API do hub) |
-| uids de pessoas e de serviço (≥ 10000) | loopback (kernels do próprio IDE, resolvedor do Docker), exceto as portas do Slurm; API do hub (`8081`, registro do servidor do IDE); na fase 3, `pkg-proxy`, `git-gateway`, `egress-proxy` |
+| uids de pessoas e de serviço (≥ 10000) | loopback (kernels do próprio IDE, resolvedor do Docker), exceto as portas do Slurm; API do hub (`8081`, registro do servidor do IDE); `pkg-proxy` (`pacotes:8080`); `egress-proxy` (`3128`) só do cgroup de um job da partição `ide-net` (projeto com internet); depois, `git-gateway` |
 | qualquer outro destino | recusado na hora (TCP reset) |
 
 O IP do próprio nó também fica fechado: medido no PR 3.1, o tráfego para ele sai pela interface
