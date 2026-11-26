@@ -17,8 +17,8 @@ image=${1:-serverscripts-slurm:dev}
 # the whole stack.
 sssd_image=${SSSD_IMAGE:-}
 hub_image=${JUPYTERHUB_IMAGE:-serverscripts-jupyterhub:dev}
-declare -A devpi_image=${DEVPI_IMAGE:-serverscripts-devpi:dev}
-ide_images=(
+devpi_image=${DEVPI_IMAGE:-serverscripts-devpi:dev}
+declare -A ide_images=(
   [jupyter]=${IDE_JUPYTER_IMAGE:-serverscripts-ide-jupyter:dev}
   [rstudio]=${IDE_RSTUDIO_IMAGE:-serverscripts-ide-rstudio:dev}
   [vscode]=${IDE_VSCODE_IMAGE:-serverscripts-ide-vscode:dev}
