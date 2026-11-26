@@ -58,8 +58,8 @@ else:
 # user_options come from the scripts-api, but they end up in a batch script: every value is
 # checked against a strict shape here, so nothing reaching the hub can inject shell.
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
-# IDEs with an image in /srv/exec/images (ide-<name>.sif); rstudio and vscode join in later PRs.
-_IDES = {"jupyter"}
+# IDEs with an image in /srv/exec/images (ide-<name>.sif), and the page each one opens on.
+_IDES = {"jupyter": "/lab", "rstudio": "/rstudio/", "vscode": "/vscode/"}
 _TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$")
 
 
@@ -93,6 +93,7 @@ class ExecSpawner(SlurmSpawner):
         if o.get("ide") not in _IDES:
             raise ValueError(f"user_options.ide must be one of {sorted(_IDES)}")
         self.req_ide = o["ide"]
+        self.default_url = _IDES[o["ide"]]
         # The named server is the project; its folder becomes the session's home.
         if not _NAME.match(self.name or ""):
             raise ValueError(f"server name (project) must match {_NAME.pattern}")

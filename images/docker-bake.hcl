@@ -13,26 +13,43 @@ variable "TAG" {
 }
 
 group "default" {
-  targets = ["slurm", "sssd", "jupyterhub", "ide-jupyter"]
+  targets = ["slurm", "sssd", "jupyterhub", "ide-jupyter", "ide-rstudio", "ide-vscode"]
 }
 
+# Every image installs packages through images/shared/apt.sh (named context "shared"); the IDE
+# images also share the single-user side (images/ide-common, named context "common").
 target "slurm" {
-  context = "images/slurm"
-  tags    = ["${REGISTRY}/serverscripts-slurm:${TAG}"]
+  context  = "images/slurm"
+  contexts = { shared = "images/shared" }
+  tags     = ["${REGISTRY}/serverscripts-slurm:${TAG}"]
 }
 
 target "sssd" {
-  context = "images/sssd"
-  tags    = ["${REGISTRY}/serverscripts-sssd:${TAG}"]
+  context  = "images/sssd"
+  contexts = { shared = "images/shared" }
+  tags     = ["${REGISTRY}/serverscripts-sssd:${TAG}"]
 }
 
 target "jupyterhub" {
   context  = "images/jupyterhub"
-  contexts = { slurm = "target:slurm" }
+  contexts = { slurm = "target:slurm", shared = "images/shared" }
   tags     = ["${REGISTRY}/serverscripts-jupyterhub:${TAG}"]
 }
 
 target "ide-jupyter" {
-  context = "images/ide-jupyter"
-  tags    = ["${REGISTRY}/serverscripts-ide-jupyter:${TAG}"]
+  context  = "images/ide-jupyter"
+  contexts = { common = "images/ide-common", shared = "images/shared" }
+  tags     = ["${REGISTRY}/serverscripts-ide-jupyter:${TAG}"]
+}
+
+target "ide-rstudio" {
+  context  = "images/ide-rstudio"
+  contexts = { common = "images/ide-common", shared = "images/shared" }
+  tags     = ["${REGISTRY}/serverscripts-ide-rstudio:${TAG}"]
+}
+
+target "ide-vscode" {
+  context  = "images/ide-vscode"
+  contexts = { common = "images/ide-common", shared = "images/shared" }
+  tags     = ["${REGISTRY}/serverscripts-ide-vscode:${TAG}"]
 }
