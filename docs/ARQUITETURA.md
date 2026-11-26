@@ -73,17 +73,25 @@ Cada rede é uma rede Docker própria. Um container só entra nas redes de que p
 
 As sessões rodam como processos do usuário dentro do container `slurmd`. A rede `compute_net` tem
 também o `slurmctld`, que as sessões **não** podem alcançar. Por isso o `slurmd` aplica nftables no
-próprio namespace de rede (`deploy/config/nftables/slurmd.nft`), filtrando pelo **uid de quem
-abre a conexão**:
+próprio namespace de rede (`images/slurm/session-firewall.nft`, carregado pelo `entrypoint.sh`
+antes do `slurmd`; sem as regras, o nó não sobe), filtrando pelo **uid de quem abre a conexão**:
 
 | Origem | Destino permitido |
 |---|---|
-| uids de sistema (`slurmd`, root) | `slurmctld:6817`, `jupyterhub` (API do hub) |
-| uids de pessoas e de serviço (≥ 10000) | `pkg-proxy`, `git-gateway`, `egress-proxy`, `jupyterhub` (registro do servidor do IDE) |
-| qualquer outro | bloqueado e registrado |
+| uids de sistema (`slurmd`, root, `munge`) | tudo (`slurmctld`, API do hub) |
+| uids de pessoas e de serviço (≥ 10000) | loopback (kernels do próprio IDE, resolvedor do Docker), exceto as portas do Slurm; API do hub (`8081`, registro do servidor do IDE); na fase 3, `pkg-proxy`, `git-gateway`, `egress-proxy` |
+| qualquer outro destino | recusado na hora (TCP reset) |
 
-E não há DNS: `/etc/resolv.conf` das sessões aponta para um resolvedor que só conhece os nomes dos
-proxies. Os proxies resolvem nomes externos por conta própria.
+O IP do próprio nó também fica fechado: medido no PR 3.1, o tráfego para ele sai pela interface
+`lo`, então liberar "a interface de loopback" abriria o `slurmd`; só os endereços `127.0.0.0/8` e
+`::1` contam. O teste de dentro da sessão confere `slurmctld`, `slurmd` por nome e por
+`127.0.0.1`, e o proxy público do hub.
+
+Pela mesma regra, a pessoa nunca fala com o Slurm: o aviso de fim e de inatividade (decisão 12.23
+do plano) é escrito como root no nó, numa pasta por job criada pelo `Prolog` do nó.
+
+DNS: hoje as sessões usam o resolvedor do Docker, que conhece só os nomes das redes internas.
+O resolvedor próprio, que só conhece os nomes dos proxies, entra com os proxies da fase 3.
 
 ---
 

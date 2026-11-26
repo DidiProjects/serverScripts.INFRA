@@ -614,7 +614,8 @@ sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
     "assim que possível" conforme a memória das reservas (mais lógica, CPU e memória
     independentes).
 23. **Aviso de fim e de inatividade dentro do IDE (2026-11-26):** a fonte é o próprio job no
-    Slurm. Em segundo plano no script da sessão, `session-notice.sh` lê a cada 30 s o fim do job
+    Slurm. Como root no nó (a pessoa não fala com o Slurm, roadmap 3.1), `session-notice.sh` lê a
+    cada 30 s o fim de cada job
     (o limite de tempo, já com prorrogações) e o aviso de inatividade que a API deixa no
     comentário do job (`exec-idle:<horário do encerramento>`, gravado pela identidade de operador
     via slurmrestd). Ele escreve o aviso pronto em `/run/exec/notice`, montado só para leitura na
