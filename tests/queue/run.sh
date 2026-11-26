@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Queue acceptance (roadmap 0.3, 1.2-1.6, 2.1-2.6, 3.1-3.2, 3.4): the queue comes up from deploy/compose.yml with people
+# Queue acceptance (roadmap 0.3, 1.2-1.6, 2.1-2.6, 3.1-3.2, 3.4-3.5): the queue comes up from deploy/compose.yml with people
 # from a test LDAP shaped like authentik's outpost; a person
 # not registered in accounting cannot run jobs; once registered, a job runs under that person's
 # uid and is recorded by slurmdbd; a job past its memory request is stopped by its cgroup;
@@ -18,6 +18,7 @@ image=${1:-serverscripts-slurm:dev}
 sssd_image=${SSSD_IMAGE:-}
 hub_image=${JUPYTERHUB_IMAGE:-serverscripts-jupyterhub:dev}
 devpi_image=${DEVPI_IMAGE:-serverscripts-devpi:dev}
+egress_log_image=${EGRESS_LOG_IMAGE:-serverscripts-egress-log:dev}
 declare -A ide_images=(
   [jupyter]=${IDE_JUPYTER_IMAGE:-serverscripts-ide-jupyter:dev}
   [rstudio]=${IDE_RSTUDIO_IMAGE:-serverscripts-ide-rstudio:dev}
@@ -72,7 +73,9 @@ cat >"$work/.env" <<EOF
 EXEC_ROOT=$work/exec
 SLURM_IMAGE=$image
 DEVPI_IMAGE=$devpi_image
+EGRESS_LOG_IMAGE=$egress_log_image
 SCRIPTS_API_EVENTS_URL=http://scripts-api:8000/internal/slurm/events
+EGRESS_EVENTS_URL=http://scripts-api:8000/internal/egress/events
 SSSD_IMAGE=$sssd_image
 JUPYTERHUB_IMAGE=$hub_image
 HUB_AUTHENTICATOR=null
@@ -583,10 +586,30 @@ inside=$(compose exec -T slurmd runuser -u ana -- sh -c 'apptainer exec --contai
 [ "$(tail -1 <<<"$inside")" = packages ] || fail "packages inside the session: $inside"
 echo "ok: pip, R and npm install through the mirrors; publishing and direct internet are refused"
 
+# 3.5: the mirrors' records reach the API through egress-log, signed, by origin and never by path:
+# the downloads allowed, the publish attempts blocked.
+egress_events() { compose logs --no-log-prefix scripts-api 2>/dev/null | grep '^event .*"events":' || true; }
+records=""
+for _ in $(seq 1 20); do
+  records=$(egress_events)
+  grep -q '"source":"pkg","destination":"registry.npmjs.org","method":"PUT"' <<<"$records" && break
+  sleep 1
+done
+for origin in pypi.org registry.npmjs.org p3m.dev; do
+  grep -q "^event ok .*\"source\":\"pkg\",\"destination\":\"$origin\",\"method\":\"GET\",[^}]*\"decision\":\"allowed\"" <<<"$records" \
+    || fail "no signed record of a download from $origin: $records"
+done
+grep -q '"source":"pkg","destination":"registry.npmjs.org","method":"PUT",[^}]*"decision":"blocked","block_reason":"method"' <<<"$records" \
+  || fail "the refused publish was not recorded as blocked: $records"
+! grep -q -e '/pypi/' -e '/npm/' -e '/p3m/' <<<"$records" || fail "a mirror record carries a path: $records"
+echo "ok: the mirrors' records reach the API, signed, by origin only"
+
 # 14. Internet per project (roadmap 3.4, plan decision 12.24): a session the API opens with
 # internet runs in partition ide-net, gets the egress-proxy in its environment, and only its
 # job's cgroup reaches the proxy; another job of the same person does not. The proxy logs the
-# domain, never the path. Commands run as ana inside each job's cgroup.
+# domain, never the path. Commands run as ana inside each job's cgroup. 3.5: the session names
+# its job to the proxy with the token the node gave it, and the proxy's records reach the API with
+# that job.
 in_job() { # job command...; runs as ana in the cgroup of one of the job's processes
   # Not srun: a step connects its I/O back to srun as the person, which the session firewall
   # refuses (CI: "Slurmd could not connect IO"); root places the command in the job's cgroup.
@@ -598,9 +621,9 @@ echo $$ >"/sys/fs/cgroup$(cut -d: -f3- "/proc/$pid/cgroup")/cgroup.procs"
 exec setpriv --reuid="$(id -u ana)" --regid="$(id -g ana)" --init-groups "$@"
 IN_JOB
 }
-proxy_code() { # job; HTTP status of https://example.com through the egress-proxy, 000 if refused
+proxy_code() { # job proxy-url; the proxy's answer to a CONNECT to example.com, 000 if unreachable
   local code
-  code=$(in_job "$1" curl -s -o /dev/null -w '%{http_code}' --max-time 10 -x http://egress-proxy:3128 \
+  code=$(in_job "$1" curl -s -o /dev/null -w '%{http_connect}' --max-time 10 -x "$2" \
     https://example.com/exec-path-check 2>"$work/in_job.err" || true)
   echo "${code:-000}"
 }
@@ -620,28 +643,49 @@ net_job=$(compose exec -T slurmctld squeue -h -u ana -n sess-ana -o '%i %P')
 [ "${net_job#* }" = ide-net ] || fail "an internet session ran in partition '${net_job#* }'"
 net_job=${net_job%% *}
 plain_job=$(submit --partition=ide --cpus-per-task=1 --wrap 'sleep 300')
+# The proxy address the session itself got, with its job's token.
+proxy=$(compose exec -T slurmd sh -c "tr '\0' '\n' </proc/\$(pgrep -f jupyterhub-singleuser | head -1)/environ" \
+  | sed -n 's/^HTTPS_PROXY=//p')
+[[ $proxy =~ ^http://job${net_job}:[0-9a-f]{48}@egress-proxy:3128$ ]] \
+  || fail "the internet session has no proxy with its job's token in its environment: '${proxy//:*@/:<token>@}'"
 code=""
 # The node's loop opens the proxy to the job's cgroup within 30 s.
 for _ in $(seq 1 12); do
-  code=$(proxy_code "$net_job")
+  code=$(proxy_code "$net_job" "$proxy")
   [ "$code" != 000 ] && break
   sleep 5
 done
-case "$code" in
-  2??|3??|4??) ;;
-  *) internet_diagnostics; fail "the internet session could not go out through the proxy ($code)" ;;
-esac
-# The plain job can run commands (it reaches the hub's API), so its 000 below is the firewall.
+[ "$code" = 200 ] || { internet_diagnostics; fail "the internet session could not go out through the proxy ($code)"; }
+[ "$(proxy_code "$net_job" "http://job${net_job}:0000@egress-proxy:3128")" = 407 ] \
+  || fail "the egress-proxy took a wrong token"
+# The plain job can run commands (it reaches the hub's API), so its 000 below is the firewall,
+# even with the other job's valid token.
 hub_code=$(in_job "$plain_job" curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://jupyterhub:8081/hub/api || true)
 [ "$hub_code" = 200 ] || { internet_diagnostics; fail "could not run a command in the plain job ($hub_code)"; }
-[ "$(proxy_code "$plain_job")" = 000 ] || { internet_diagnostics; fail "a job without internet reached the egress-proxy"; }
-compose exec -T slurmd sh -c "tr '\0' '\n' </proc/\$(pgrep -f jupyterhub-singleuser | head -1)/environ" \
-  | grep -q '^HTTPS_PROXY=http://egress-proxy:3128$' || fail "the internet session has no proxy in its environment"
+[ "$(proxy_code "$plain_job" "$proxy")" = 000 ] || { internet_diagnostics; fail "a job without internet reached the egress-proxy"; }
 logged=$(compose logs --no-log-prefix egress-proxy 2>/dev/null)
-grep -q "CONNECT example.com" <<<"$logged" || fail "the egress-proxy did not log the domain"
+grep -q "job$net_job .*CONNECT example.com" <<<"$logged" || fail "the egress-proxy did not log the domain"
 ! grep -q "exec-path-check" <<<"$logged" || fail "the egress-proxy logged a path"
+records=""
+for _ in $(seq 1 20); do
+  records=$(egress_events)
+  grep -q '"block_reason":"auth"' <<<"$records" && break
+  sleep 1
+done
+grep -q "^event ok .*\"job_id\":$net_job,\"source\":\"proxy\",\"destination\":\"example.com\",\"method\":\"CONNECT\",[^}]*\"decision\":\"allowed\"" <<<"$records" \
+  || fail "no signed record of the session's connection with its job: $records"
+grep -q '"job_id":null,"source":"proxy","destination":"example.com","method":"CONNECT",[^}]*"decision":"blocked","block_reason":"auth"' <<<"$records" \
+  || fail "the refused token was not recorded as blocked: $records"
+! grep -q "exec-path-check" <<<"$records" || fail "a proxy record carries a path"
 compose exec -T slurmctld scancel "$plain_job"
 stop_session
-echo "ok: only the internet session's job reaches the egress-proxy; it logs domains, never paths"
+tokens=""
+for _ in $(seq 1 15); do
+  tokens=$(compose exec -T slurmd ls -A /run/egress-tokens)
+  [ -z "$tokens" ] && break
+  sleep 1
+done
+[ -z "$tokens" ] || fail "a job's token outlived it: $tokens"
+echo "ok: only the internet session's job reaches the egress-proxy, by its token; its records reach the API with the job, by domain only"
 
 echo "queue: all checks passed"

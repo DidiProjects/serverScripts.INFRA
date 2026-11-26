@@ -1,4 +1,5 @@
-"""Stands in for the scripts-api's POST /internal/slurm/events in the queue test.
+"""Stands in for the scripts-api's internal routes in the queue test: POST /internal/slurm/events
+and POST /internal/egress/events.
 
 Checks each event's signature the way the API does (HMAC-SHA256 of the raw body, hex key from
 the secret) and prints one line per event: "event ok <body>" or "event bad-signature <body>".
@@ -17,7 +18,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         expected = "sha256=" + hmac.new(KEY, body, hashlib.sha256).hexdigest()
-        ok = self.path == "/internal/slurm/events" and hmac.compare_digest(
+        ok = self.path in ("/internal/slurm/events", "/internal/egress/events") and hmac.compare_digest(
             expected, self.headers.get("X-Internal-Signature", "")
         )
         print("event", "ok" if ok else "bad-signature", body.decode(), flush=True)
