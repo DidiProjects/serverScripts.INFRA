@@ -12,15 +12,8 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # rocker's "rstudio" user and the base "ubuntu" user are removed: a session sees no home but its
 # project's.
-# rocker images are pinned by digest and age: their packages are brought up to date here (Trivy,
-# 2026-11-26: 89 fixed critical CVEs in linux-libc-dev of rocker/rstudio 4.5.2, digest-pinned).
-# Ubuntu's security mirror fails mid-sync now and then ("Mirror sync in progress", CI
-# 2026-11-26): apt-get update is retried.
-# hadolint ignore=DL3008
-RUN for _ in 1 2 3 4 5; do apt-get update && break; sleep 20; done \
- && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-venv \
- && rm -rf /var/lib/apt/lists/* \
+RUN --mount=type=bind,from=common,target=/tmp/ide-common \
+    /tmp/ide-common/apt.sh python3 python3-venv \
  && for u in rstudio ubuntu; do if id "$u" >/dev/null 2>&1; then userdel --remove "$u" 2>/dev/null; fi; done
 
 # "common" is a bake named context, not a stage.

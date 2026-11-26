@@ -11,20 +11,13 @@ LABEL org.opencontainers.image.source=https://github.com/DidiProjects/serverScri
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# rocker images are pinned by digest and age: their packages are brought up to date here (Trivy,
-# 2026-11-26: fixed critical CVEs in linux-libc-dev of the rocker images).
-# Ubuntu's security mirror fails mid-sync now and then ("Mirror sync in progress", CI
-# 2026-11-26): apt-get update is retried.
-# hadolint ignore=DL3008
-RUN for _ in 1 2 3 4 5; do apt-get update && break; sleep 20; done \
- && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      python3 python3-venv python3-dev build-essential git ca-certificates curl less nano \
+RUN --mount=type=bind,from=common,target=/tmp/ide-common \
+    /tmp/ide-common/apt.sh python3 python3-venv python3-dev build-essential git ca-certificates curl less nano \
  && curl -fsSL -o /tmp/code-server.deb \
       "https://github.com/coder/code-server/releases/download/v${CODE_SERVER_VERSION}/code-server_${CODE_SERVER_VERSION}_amd64.deb" \
  && echo "${CODE_SERVER_SHA256}  /tmp/code-server.deb" | sha256sum -c - \
- && apt-get install -y --no-install-recommends /tmp/code-server.deb \
- && rm -rf /tmp/code-server.deb /var/lib/apt/lists/* \
+ && /tmp/ide-common/apt.sh /tmp/code-server.deb \
+ && rm -f /tmp/code-server.deb \
  && for u in rstudio ubuntu; do if id "$u" >/dev/null 2>&1; then userdel --remove "$u" 2>/dev/null; fi; done
 
 # "common" is a bake named context, not a stage.

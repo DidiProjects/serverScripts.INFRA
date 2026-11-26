@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# apt-get for the IDE images: update, upgrade and install as one unit, up to five tries.
+#
+#   apt.sh <package or .deb>...
+#
+# Ubuntu's mirrors fail mid-sync now and then (CI, 2026-11-26: "Mirror sync in progress", and an
+# index ahead of the pool answering 404 for the new .deb), so the whole unit is retried, not only
+# the update. upgrade: base images pinned by digest age (Trivy found 89 fixed critical CVEs in
+# rocker/rstudio's linux-libc-dev).
+set -uo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+for attempt in 1 2 3 4 5; do
+  if apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends "$@"; then
+    rm -rf /var/lib/apt/lists/*
+    exit 0
+  fi
+  echo "apt: attempt $attempt failed, retrying in 30 s" >&2
+  sleep 30
+done
+exit 1
