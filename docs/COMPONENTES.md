@@ -138,9 +138,9 @@ rodam como root por sessão.
 | `ide-jupyter` | Python 3.12, JupyterLab, IRkernel (R), `uv`, Git, gcc, Quarto |
 | `ide-vscode` | `code-server` (pelo `jupyter-server-proxy`), R, Python, Node 24, Git, gcc, Quarto |
 
-Feito na fase 2: RStudio 4.5.2 (rocker, fixado por *digest*), JupyterLab 4.6 sobre Ubuntu 24.04,
-code-server 4.145 sobre R 4.5.2 (rocker). Quarto, Node, IRkernel, `uv` e as libs do CRAN entram
-com a fase 3, junto com a origem dos pacotes.
+Feito na fase 2, sempre na versão mais nova: R 4.6.2 com RStudio 2026.11.0 (rocker, Ubuntu 26.04,
+fixado por *digest*), JupyterLab 4.6.6 sobre Ubuntu 24.04, code-server 4.146.0 sobre R 4.6.2. Quarto,
+Node, IRkernel, `uv` e as libs do CRAN entram com a fase 3, junto com a origem dos pacotes.
 
 Todas:
 - com o lado do servidor do JupyterHub em `images/ide-common` (versão igual à do hub);
