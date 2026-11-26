@@ -17,9 +17,11 @@ image=${1:-serverscripts-slurm:dev}
 # the whole stack.
 sssd_image=${SSSD_IMAGE:-}
 hub_image=${JUPYTERHUB_IMAGE:-serverscripts-jupyterhub:dev}
-ide_jupyter_image=${IDE_JUPYTER_IMAGE:-serverscripts-ide-jupyter:dev}
-ide_rstudio_image=${IDE_RSTUDIO_IMAGE:-serverscripts-ide-rstudio:dev}
-ide_vscode_image=${IDE_VSCODE_IMAGE:-serverscripts-ide-vscode:dev}
+declare -A ide_images=(
+  [jupyter]=${IDE_JUPYTER_IMAGE:-serverscripts-ide-jupyter:dev}
+  [rstudio]=${IDE_RSTUDIO_IMAGE:-serverscripts-ide-rstudio:dev}
+  [vscode]=${IDE_VSCODE_IMAGE:-serverscripts-ide-vscode:dev}
+)
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 deploy=$(cd "$here/../../deploy" && pwd)
 work=$(mktemp -d)
@@ -47,9 +49,8 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 mkdir -p "$work/exec/secrets" "$work/exec/images"
 # Each IDE image becomes the .sif sessions run, built with the Apptainer in the slurm image.
 # One at a time, each tar removed at once: the runner's disk holds every image already.
-for ide in jupyter rstudio vscode; do
-  var=ide_${ide}_image
-  docker save -o "$work/ide.tar" "${!var}"
+for ide in "${!ide_images[@]}"; do
+  docker save -o "$work/ide.tar" "${ide_images[$ide]}"
   docker run --rm --entrypoint apptainer -v "$work:/w" "$image"     build --force "/w/exec/images/ide-$ide.sif" docker-archive:///w/ide.tar >/dev/null
   rm -f "$work/ide.tar"
 done
@@ -422,7 +423,8 @@ wait_ready() { # ide; fails with the job's and Apptainer's words if the IDE neve
   fail "ana's $1 session never became ready"
 }
 # What ana's own browser gets: a token of hers, made by the hub itself (the API never holds one).
-ana_token=$(compose exec -T jupyterhub jupyterhub token -f /etc/jupyterhub/jupyterhub_config.py ana 2>/dev/null | tail -1 | tr -d '')
+ana_token=$(compose exec -T jupyterhub jupyterhub token -f /etc/jupyterhub/jupyterhub_config.py ana 2>/dev/null | tail -1 | tr -d '
+')
 [ -n "$ana_token" ] || fail "the hub made no token for ana"
 open_ide() { # path marker; the IDE's page through the hub's proxy, with ana's token
   local code=""
