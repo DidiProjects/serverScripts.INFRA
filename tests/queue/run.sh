@@ -527,4 +527,43 @@ grep -q "^event ok .*\"event\": \"end\".*\"exit_code\": \"3:0\"" <<<"$events" \
   || fail "an event reached the API with a bad signature"
 echo "ok: the API hears of each job's start and end, signed"
 
+# 12. Session notices (roadmap 2.5, decision 12.23): the job writes, from Slurm's view of itself,
+# the notice the IDE shows; read here through JupyterLab's /exec/notice, as ana's browser does.
+notice() {
+  compose exec -T slurmctld curl -s -H "Authorization: token $ana_token" \
+    http://jupyterhub:8000/user/ana/teste/exec/notice
+}
+wait_notice() { # id prefix
+  local seen=""
+  # session-notice.sh runs every 30 s.
+  for _ in $(seq 1 45); do
+    seen=$(notice)
+    grep -q "\"id\": \"$1" <<<"$seen" && return 0
+    sleep 2
+  done
+  fail "no '$1' notice in the session: $seen"
+}
+hub POST /users/ana/servers/teste '{"ide": "jupyter", "cpus": 1, "hours": 1, "qos": "normal", "account": "proj-teste"}' >/dev/null
+wait_ready jupyter
+sess=$(compose exec -T slurmctld squeue -h -u ana -n sess-ana -o %i)
+sleep 35
+[ "$(notice)" = "{}" ] || fail "a notice with an hour left: $(notice)"
+# With 20 minutes left, the half-hour notice; Slurm's end time is the only source.
+compose exec -T slurmctld scontrol update jobid="$sess" TimeLimit=00:20:00
+wait_notice end30-
+echo "ok: the session is told 30 minutes before its end"
+# The scripts-api, as its operator identity, leaves the inactivity warning in the job's comment.
+op_token=$(compose exec -T slurmctld scontrol token username=scripts-api lifespan=300 | sed -n 's/^SLURM_JWT=//p')
+reply=$(REST_USER=scripts-api TOKEN=$op_token rest POST "/slurm/v0.0.45/job/$sess" \
+  "{\"comment\": \"exec-idle:$(( $(date +%s) + 600 ))\"}")
+grep -Eq '"errors": *\[\]' <<<"$reply" || fail "the operator could not set the job's comment: $reply"
+wait_notice idle-
+echo "ok: the session is told of the inactivity warning the API leaves in the job"
+# A limit counts from the start: leave between four and five minutes, whatever has elapsed.
+started=$(date -d "$(compose exec -T slurmctld squeue -h -j "$sess" -o %S)" +%s)
+compose exec -T slurmctld scontrol update jobid="$sess" TimeLimit=$(( ($(date +%s) - started) / 60 + 5 ))
+wait_notice end5-
+echo "ok: the last five minutes win over every other notice"
+stop_session
+
 echo "queue: all checks passed"
