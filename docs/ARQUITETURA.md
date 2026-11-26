@@ -135,8 +135,8 @@ dados) sobre o diretório cifrado.
 - Ficam em `/srv/exec/secrets/` (no disco criptografado), dono `root`, modo `0400`, e entram nos
   containers como *Docker secrets* (`/run/secrets/<nome>`).
 - Lista: chave do JWT do Slurm, chave `munge`, senha do MariaDB, senhas do Postgres, chave HMAC
-  interna, token da API do JupyterHub, credenciais do OpenBao (AppRole), token de leitura do
-  authentik, credencial do `git-gateway` (GitHub App), token da Cloudflare (DNS-01), segredo do
+  interna (`internal_hmac.key`, 32 bytes em hexadecimal: `openssl rand -hex 32`), token da API
+  do JupyterHub, credenciais do OpenBao (AppRole), token de leitura do authentik, credencial do `git-gateway` (GitHub App), token da Cloudflare (DNS-01), segredo do
   site do Pangolin, credenciais do SMTP, chave do restic.
 - `deploy/.env` só tem valores não secretos (domínios, versões, tamanhos).
 - Rotação documentada em [`OPERACAO.md`](OPERACAO.md).
