@@ -178,14 +178,15 @@ projeto montado (só `.libs/`), rede só para o `pkg-proxy`. Script em
 ## Saída para a internet
 
 ### `pkg-proxy`
-- **Decisão pendente** (plano, "Em aberto"): espelhos internos (recomendado) ou Squid com inspeção
-  TLS.
-- **Com espelhos:** Nexus Community (PyPI, npm, R) ou devpi + verdaccio + cache do CRAN; as sessões
-  só conhecem `pacotes.interno`.
-- **Com inspeção:** Squid com `ssl_bump`, só `GET`/`HEAD` para CRAN, Posit Package Manager, PyPI e
-  npm; CA interna confiada pelas imagens dos IDEs.
-- **Registro:** cada pedido vira evento para `POST /internal/egress/events` (sessão, pacote,
-  decisão).
+- **Espelhos internos** (decisão 12.24 do plano), em toda sessão, com ou sem internet:
+  - `devpi` para o PyPI;
+  - `verdaccio` para o npm;
+  - cache `nginx` para CRAN / Posit Package Manager (arquivos estáticos).
+- Por construção não aceitam envio: publicar um pacote com os dados é impossível, sem inspeção TLS
+  nem CA interna nas imagens.
+- Os IDEs já vêm apontados para eles (`pip.conf`, `.npmrc`, `Rprofile.site`).
+- **Registro:** cada pacote baixado vira evento para `POST /internal/egress/events` (sessão,
+  pacote, versão).
 
 ### `git-gateway` (próprio, `services/git-gateway/`)
 - **Faz:** Git por HTTP inteligente para as sessões, só com os repositórios vinculados ao projeto.
@@ -203,9 +204,13 @@ projeto montado (só `.libs/`), rede só para o `pkg-proxy`. Script em
 
 ### `egress-proxy`
 - **Imagem:** Squid oficial.
-- **Faz:** outros domínios liberados pelo admin, por domínio, em modo só leitura (com inspeção) ou
-  completo (só `CONNECT`). Lista gerada a partir da API.
-- **Registro:** domínio, bytes enviados e recebidos, decisão, sessão.
+- **Faz:** internet livre para as sessões de projetos que o admin liberou (decisão 12.24 do
+  plano), só por `CONNECT` e HTTP comum, sem abrir o HTTPS.
+- **Quem passa:** o firewall do nó (`session-firewall.nft`) só abre a porta do proxy para o cgroup
+  do job de um projeto liberado; a marca vai no job, escrita pelo hub a partir dos `user_options`
+  que a API envia, e o `Prolog` do nó a aplica. A pessoa não tem como se marcar: só a API submete
+  sessões.
+- **Registro:** domínio, bytes enviados e recebidos, sessão; nunca o caminho dentro do HTTPS.
 
 ---
 

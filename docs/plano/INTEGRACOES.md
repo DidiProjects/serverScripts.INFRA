@@ -151,11 +151,11 @@ Interna, mas é de onde vêm os dados de segurança que o admin vê.
 |---|---|
 | `pkg-proxy` | registro de cada download de pacote (sessão, pacote, versão) e de cada tentativa bloqueada |
 | `git-gateway` | API própria para vincular e desvincular repositórios de um projeto; registro de cada `pull` e `push` (pessoa, repositório, commits, arquivos, bytes) e de cada recusa (repositório não vinculado, arquivo de dados, tamanho) |
-| `egress-proxy` | registro por conexão (sessão, domínio, bytes enviados e recebidos); lista de domínios liberados, editável pela API |
+| `egress-proxy` | registro por conexão (sessão, domínio, bytes enviados e recebidos), só para projetos com internet liberada pelo admin (decisão 12.24) |
 
-**Experiência:** na sessão, o usuário só percebe que pacotes e Git funcionam e o resto não. No
-admin: lista de domínios, repositórios vinculados por projeto, pushes na auditoria e alertas de
-volume.
+**Experiência:** na sessão, pacotes e Git funcionam sempre; a internet livre, só em projeto que o
+admin liberou, e a tela de abrir sessão mostra se ela terá internet. No admin: internet por
+projeto, repositórios vinculados por projeto, pushes e saídas na auditoria e alertas de volume.
 
 ---
 
@@ -203,7 +203,7 @@ O `llama-server` tem API compatível com a da OpenAI, mas só é usado de dentro
 | `/sessions` | pedir (marcado ou assim que possível), listar, detalhe com previsão e progresso, mais tempo, encerrar, histórico com uso real |
 | `/reservations` | calendário, criar e cancelar (serviços e admin) |
 | `/llm/batches` | criar, acompanhar, buscar respostas (serviços) |
-| `/admin/...` | só metadados, nunca nomes ou conteúdo de arquivos: servidor, fila completa, classes e limites, listas padrão de pacotes, imagens dos IDEs, domínios liberados, retenção e cotas, auditoria e saída |
+| `/admin/...` | só metadados, nunca nomes ou conteúdo de arquivos: servidor, fila completa, classes e limites, listas padrão de pacotes, imagens dos IDEs, internet por projeto, retenção e cotas, auditoria e saída |
 
 ### 11.2 Eventos ao vivo (SSE)
 
@@ -238,7 +238,7 @@ sem configuração e reconecta sozinho.
 | **Admin: Serviços externos** | cotas, classe, avisos | `scripts-db` + slurmdb | não |
 | **Admin: IA em lotes** | lotes, itens, tempo, interrupções | `scripts-db` + Slurm | sim |
 | **Admin: Projetos e retenção** | espaço, cota, prazo, estender | `scripts-db` + gateway | não |
-| **Admin: Software e internet** | imagens dos IDEs, listas padrão de pacotes, domínios liberados, repositórios vinculados | `scripts-db` + camada de saída | não |
+| **Admin: Software e internet** | imagens dos IDEs, listas padrão de pacotes, projetos com internet liberada, repositórios vinculados | `scripts-db` + camada de saída | não |
 | **Admin: Auditoria** | ações sobre arquivos (sem nomes), sessões, pushes (sem nomes de arquivo), saídas bloqueadas, mudanças de admin | `audit_events` + `egress_events` | não |
 
 **Não dá para entregar:** ver ou baixar o conteúdo de uma base pelo portal (por decisão) e um
@@ -255,7 +255,7 @@ gráfico de consumo ao vivo de cada sessão (só a amostragem de CPU usada pela 
 2. **Fase 2:** confirmar `user_options` → batchspawner para reserva e `begin_time`; definir o aviso
    de fim dentro de cada IDE (feito: decisão 12.23); listar quais downloads cada IDE permite
    desligar (feito: COMPONENTES do serverScripts.INFRA).
-3. **Fase 3:** inspeção TLS ou espelhos no `pkg-proxy`; protocolo do `git-gateway` (HTTP
+3. **Fase 3:** espelhos no `pkg-proxy` (decidido: 12.24); protocolo do `git-gateway` (HTTP
    inteligente do Git, com checagem de `receive-pack`).
 4. **Fase 4:** agente de cgroup ou `sstat` para a inatividade; limiar para o e-mail de previsão
    adiantada.

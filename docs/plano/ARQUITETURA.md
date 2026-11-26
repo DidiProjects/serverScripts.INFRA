@@ -81,7 +81,7 @@ do tempo, quando o usuário encerra, ou por inatividade (seção 5.5).
                  │  (rede só para a camada de saída)
                  ▼
           camada de saída: pkg-proxy (pacotes, só leitura) · git-gateway (repositórios do projeto)
-                           · egress-proxy (domínios liberados pelo admin) ──► internet
+                           · egress-proxy (projetos com internet liberada) ──► internet
 ```
 
 **Fronteira de confiança.** Tudo acima, exceto o authentik, o trem.FRONT, o navegador e os
@@ -110,9 +110,9 @@ Todos rodam como containers no `deploy/compose.yml`, organizados em perfis do Co
 | `ldap-outpost` | authentik outpost | `control` | Provedor LDAP do authentik, rodando perto da VM |
 | `jupyterhub` | própria (JupyterHub + batchspawner + proxy) | `ide` | Abre, encaminha e encerra as sessões de IDE, cada uma como job do Slurm |
 | `slurmd` | própria (Slurm + Apptainer) | `compute` | Executa as sessões e os jobs de preparação, aplica cgroups |
-| `pkg-proxy` | Squid com inspeção TLS (ou espelhos: Nexus, devpi, verdaccio) | `egress` | Pacotes de CRAN, Posit Package Manager, PyPI e npm, **só leitura** (seção 7.1) |
+| `pkg-proxy` | espelhos: devpi (PyPI), verdaccio (npm), cache nginx (CRAN / Posit) | `egress` | Pacotes de CRAN, Posit Package Manager, PyPI e npm, **só leitura** (seção 7.1) |
 | `git-gateway` | própria | `egress` | Git das sessões: só os repositórios vinculados ao projeto, com credencial guardada fora da sessão (seção 7.1) |
-| `egress-proxy` | Squid | `egress` | Outros domínios liberados pelo admin, por domínio, com registro |
+| `egress-proxy` | Squid | `egress` | Internet livre para projetos liberados pelo admin, com registro do domínio de cada conexão (decisão 12.24) |
 | `edge-tunnel` | `fosrl/pangolin-cli` (Newt) | `edge` | Site do Pangolin **desta VM**: repassa TCP da VPS até o `edge`, e nada mais |
 
 As **imagens das sessões** não são serviços: são imagens OCI publicadas no GHCR (`ide-rstudio`,
@@ -401,11 +401,10 @@ camadas:
 1. **Sem rota direta.** A rede das sessões só alcança a camada de saída. Um firewall na VM
    (nftables) bloqueia qualquer outro destino, e não há DNS externo: quem resolve nomes são os
    proxies.
-2. **Pacotes, só leitura (`pkg-proxy`).** CRAN, Posit Package Manager, PyPI e npm passam por um
-   proxy que aceita só `GET` e `HEAD`. Isso exige ver o caminho e o método dentro do HTTPS, ou seja,
-   **inspeção TLS** com uma CA interna confiada pelas imagens das sessões. Alternativa equivalente:
-   espelhos internos (Nexus, devpi, verdaccio), que por construção não aceitam envio. Publicar um
-   pacote com os dados fica impossível.
+2. **Pacotes, sempre e só leitura (`pkg-proxy`, decisão 12.24).** Espelhos internos de CRAN /
+   Posit Package Manager, PyPI e npm, em qualquer sessão: os IDEs já vêm configurados para eles.
+   Espelhos por construção não aceitam envio, então publicar um pacote com os dados é impossível,
+   sem inspeção TLS e sem CA interna nas imagens.
 3. **Git só com os repositórios do projeto (`git-gateway`).** A sessão não fala com o GitHub: o
    remoto aponta para o gateway, que:
    - só encaminha para os repositórios vinculados ao projeto por um membro (`project_repos`);
@@ -414,14 +413,17 @@ camadas:
      `.parquet`, `.rds`, ...), configuráveis pelo admin;
    - registra cada envio: pessoa, repositório, quantidade de commits e de arquivos, e bytes (sem
      nomes de arquivo).
-4. **Outros domínios (`egress-proxy`)**, só os liberados pelo admin, cada um com modo **só leitura**
-   (com inspeção TLS) ou **completo** (só o nome do domínio é visto). Por padrão, nenhum.
+4. **Internet livre (`egress-proxy`, decisão 12.24)**, só em projetos que o admin liberou. Sem
+   lista de domínios: a sessão desses projetos sai para qualquer destino, e o proxy registra o
+   domínio de cada conexão (sem abrir o HTTPS). Por padrão, projeto sem internet.
 5. **Registro e alerta.** Toda conexão de saída vira um `egress_event`. Bytes enviados por sessão
    acima de um limite geram alerta para o admin.
 
-**Risco que sobra:** um destino liberado em modo completo, ou um repositório vinculado, pode
-receber dados escondidos em código. A defesa é a lista curta, o registro de tudo e o alerta de
-volume. A tela de admin deixa isso explícito.
+**Risco que sobra:** num projeto com internet liberada, qualquer membro pode enviar dados para fora;
+sem internet, um repositório vinculado pode receber dados escondidos em código. A defesa é liberar
+internet só onde o admin aceita o risco, o registro de tudo e o alerta de volume. A tela de admin e
+a de abrir sessão deixam isso explícito. Enviar arquivos para o projeto (portal ou botão de upload
+do IDE) não depende da internet da sessão.
 
 ### 7.2 Retenção e criptografia
 
@@ -572,7 +574,7 @@ sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
 12. **Tranca (2026-11-24):** uma sessão por projeto de cada vez; os demais membros ficam bloqueados
     enquanto ela existir (seção 5.6).
 13. **Internet (2026-11-24):** as sessões têm internet, com todas as camadas de controle da seção
-    7.1.
+    7.1. Refinada pela decisão 12.24.
 14. **Sem dono (2026-11-24):** todos os membros de um projeto têm o mesmo poder; só o admin encerra
     sessões de outras pessoas (seção 4).
 15. **Limites (2026-11-24):** proposta da seção 5.6.1, a validar no uso.
@@ -627,9 +629,19 @@ sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
     no console adia a janela até ele terminar; o terminal e o e-mail cobrem esse caso. Descartada:
     página ou banner do hub (o IDE ocupa a aba inteira, e o hub não entra nas páginas do IDE).
 
+24. **Internet nas sessões (2026-11-26):** pacotes sempre, em qualquer sessão, pelos espelhos
+    internos (CRAN / Posit, PyPI, npm); internet livre é opção **por projeto, liberada pelo
+    admin**, e sai pelo `egress-proxy`, que registra o domínio de cada conexão sem abrir o HTTPS.
+    Substitui a lista de domínios por projeto da decisão 13 e fecha a questão de inspeção TLS ou
+    espelhos: espelhos, sem CA interna nas imagens. Proposta discutida: a pessoa escolher a cada
+    sessão se quer internet; descartada porque a sessão tem os dados do projeto montados, e
+    qualquer membro abriria um caminho de saída deles, anulando o download desligado, o
+    `git-gateway` e o registro de saída. Com os espelhos, "sem internet" continua prático
+    (`install.packages`, `pip install`, `npm install` funcionam). Enviar arquivos para o projeto
+    não depende da internet da sessão.
+
 **Em aberto, para as próximas rodadas de detalhe:**
 
-- Inspeção TLS no `pkg-proxy` ou espelhos internos (fase 3).
 - Lotes de IA e reservas futuras (fase 8): com a memória presa aos núcleos, o lote do modelo grande
   ocupa quase a VM inteira. Verificar se ele começa quando há uma sessão agendada mais adiante e se
   é interrompido no início dela.
