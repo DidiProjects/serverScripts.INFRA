@@ -11,8 +11,11 @@ LABEL org.opencontainers.image.source=https://github.com/DidiProjects/serverScri
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
+# rocker images are pinned by digest and age: their packages are brought up to date here (Trivy,
+# 2026-11-26: fixed critical CVEs in linux-libc-dev of the rocker 4.5.2 images).
 # hadolint ignore=DL3008
 RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       python3 python3-venv python3-dev build-essential git ca-certificates curl less nano \
  && curl -fsSL -o /tmp/code-server.deb \
