@@ -18,6 +18,8 @@ image=${1:-serverscripts-slurm:dev}
 sssd_image=${SSSD_IMAGE:-}
 hub_image=${JUPYTERHUB_IMAGE:-serverscripts-jupyterhub:dev}
 ide_jupyter_image=${IDE_JUPYTER_IMAGE:-serverscripts-ide-jupyter:dev}
+ide_rstudio_image=${IDE_RSTUDIO_IMAGE:-serverscripts-ide-rstudio:dev}
+ide_vscode_image=${IDE_VSCODE_IMAGE:-serverscripts-ide-vscode:dev}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 deploy=$(cd "$here/../../deploy" && pwd)
 work=$(mktemp -d)
@@ -43,10 +45,14 @@ trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 mkdir -p "$work/exec/secrets" "$work/exec/images"
-# The IDE image becomes the .sif sessions run, built with the Apptainer in the slurm image.
-docker save -o "$work/ide-jupyter.tar" "$ide_jupyter_image"
-docker run --rm --entrypoint apptainer -v "$work:/w" "$image"   build --force /w/exec/images/ide-jupyter.sif docker-archive:///w/ide-jupyter.tar >/dev/null
-rm -f "$work/ide-jupyter.tar"
+# Each IDE image becomes the .sif sessions run, built with the Apptainer in the slurm image.
+# One at a time, each tar removed at once: the runner's disk holds every image already.
+for ide in jupyter rstudio vscode; do
+  var=ide_${ide}_image
+  docker save -o "$work/ide.tar" "${!var}"
+  docker run --rm --entrypoint apptainer -v "$work:/w" "$image"     build --force "/w/exec/images/ide-$ide.sif" docker-archive:///w/ide.tar >/dev/null
+  rm -f "$work/ide.tar"
+done
 head -c 1024 /dev/urandom >"$work/exec/secrets/munge.key"
 head -c 24 /dev/urandom | base64 >"$work/exec/secrets/mariadb.password"
 head -c 32 /dev/urandom >"$work/exec/secrets/jwt_hs256.key"
@@ -399,26 +405,42 @@ echo "ok: the hub turned a named server into a Slurm job as ana ($job)"
 # 8. The IDE (roadmap 2.2-2.3): JupyterLab starts inside the job through Apptainer, registers with
 # the hub, and the hub's proxy reaches it. The check stops at the door: without ana's own login
 # the IDE answers 403, which proves it is there without the API ever holding a key to it.
-ready=""
-for _ in $(seq 1 90); do
-  # ana has only this server, so any ready flag in her model is this one's.
-  ready=$(hub GET /users/ana | grep -oE '"ready": *(true|false)' | head -1 | grep -oE '(true|false)$' || true)
-  [ "$ready" = true ] && break
-  sleep 2
-done
-if [ "$ready" != true ]; then
+wait_ready() { # ide; fails with the job's and Apptainer's words if the IDE never registers
+  local ready=""
+  for _ in $(seq 1 90); do
+    # ana has only this server, so any ready flag in her model is this one's.
+    ready=$(hub GET /users/ana | grep -oE '"ready": *(true|false)' | head -1 | grep -oE '(true|false)$' || true)
+    [ "$ready" = true ] && return 0
+    sleep 2
+  done
   compose exec -T slurmctld sh -c 'squeue -a; sacct -a -X -o JobID,User,State,ExitCode | tail -5' >&2 || true
   compose exec -T slurmd sh -c 'tail -n 40 /tmp/sess-*.log' >&2 || true
   # The same Apptainer call the job makes, as ana on the node, with its errors visible.
   ana_uid=$(compose exec -T slurmd id -u ana)
   compose exec -T -u "$ana_uid" slurmd apptainer exec --containall --cleanenv \
-    /srv/exec/images/ide-jupyter.sif sh -c 'id; which jupyterhub-singleuser batchspawner-singleuser' >&2 || true
-  fail "ana's JupyterLab never became ready"
-fi
+    "/srv/exec/images/ide-$1.sif" sh -c 'id; which jupyterhub-singleuser batchspawner-singleuser' >&2 || true
+  fail "ana's $1 session never became ready"
+}
+# What ana's own browser gets: a token of hers, made by the hub itself (the API never holds one).
+ana_token=$(compose exec -T jupyterhub jupyterhub token -f /etc/jupyterhub/jupyterhub_config.py ana 2>/dev/null | tail -1 | tr -d '')
+[ -n "$ana_token" ] || fail "the hub made no token for ana"
+open_ide() { # path marker; the IDE's page through the hub's proxy, with ana's token
+  local code=""
+  # The first request starts rserver or code-server, which takes a few seconds.
+  for _ in $(seq 1 30); do
+    code=$(compose exec -T slurmctld curl -s -o /tmp/ide.out -w '%{http_code}'       -H "Authorization: token $ana_token" "http://jupyterhub:8000/user/ana/teste$1")
+    [ "$code" = 200 ] && compose exec -T slurmctld grep -q "$2" /tmp/ide.out && return 0
+    sleep 2
+  done
+  compose exec -T slurmctld head -c 600 /tmp/ide.out >&2 || true
+  fail "ana's IDE at $1 answered $code without '$2'"
+}
+wait_ready jupyter
 code=$(compose exec -T slurmctld curl -s -o /dev/null -w '%{http_code}' http://jupyterhub:8000/user/ana/teste/api/status)
 [ "$code" = 403 ] || fail "IDE through the proxy answered $code, expected 403 without ana's login"
 who=$(compose exec -T slurmd ps -o user= -C jupyterhub-singleuser 2>/dev/null | head -1 || true)
 [ -z "$who" ] || [ "$who" = ana ] || fail "the IDE runs as '$who'"
+open_ide /lab JupyterLab
 echo "ok: JupyterLab runs in ana's job and answers through the hub's proxy"
 
 # 9. Confinement (roadmap 2.4): from inside the session, as ana, with the job's exact Apptainer
@@ -440,6 +462,30 @@ st=$(compose exec -T slurmctld squeue -h -u ana -n sess-ana -o %T)
 [ "$st" = RUNNING ] || fail "the session stopped with nobody connected ($st)"
 hub GET /users/ana | grep -qE '"ready": *true' || fail "the hub lost the session with nobody connected"
 echo "ok: the session keeps running with no browser connected"
-hub DELETE /users/ana/servers/teste >/dev/null
+stop_session() {
+  hub DELETE /users/ana/servers/teste >/dev/null
+  for _ in $(seq 1 60); do
+    [ -z "$(compose exec -T slurmctld squeue -h -u ana -n sess-ana)" ] && return 0
+    sleep 1
+  done
+  fail "ana's session job outlived its server"
+}
+stop_session
+
+# 10. RStudio and VS Code (roadmap 2.2-2.3): the same path, the IDE behind the single-user server.
+# Each opens for ana through the hub, its terminal is as confined as JupyterLab's, and the IDE
+# listens on no TCP port: sessions share the node's network, and it has no login of its own.
+for ide in rstudio:/rstudio/:RStudio vscode:/vscode/:vscode-workbench; do
+  IFS=: read -r name path marker <<<"$ide"
+  hub POST /users/ana/servers/teste "{\"ide\": \"$name\", \"cpus\": 1, \"hours\": 1, \"qos\": \"normal\", \"account\": \"proj-teste\"}" >/dev/null
+  wait_ready "$name"
+  open_ide "$path" "$marker"
+  inside=$(compose exec -T slurmd runuser -u ana -- sh -c "umask 0007; apptainer exec --containall --cleanenv     --home /srv/exec/projects/teste:/home/teste /srv/exec/images/ide-$name.sif sh -s"     <"$here/inside_session.sh" 2>&1 || true)
+  [ "$(tail -1 <<<"$inside")" = confined ] || fail "inside the $name session: $inside"
+  ports=$(compose exec -T slurmd sh -c 'for p in $(pgrep -f "rserver|code-server"); do ls -l /proc/$p/fd 2>/dev/null; done | grep -o "socket:\[[0-9]*\]" | tr -d "socket:[]" | while read -r i; do grep -h " $i " /proc/net/tcp /proc/net/tcp6; done' || true)
+  [ -z "$ports" ] || fail "$name listens on the node's network: $ports"
+  stop_session
+  echo "ok: $name runs in ana's job behind the hub, confined, on no TCP port"
+done
 
 echo "queue: all checks passed"
