@@ -18,7 +18,12 @@ services:
     profiles: [control]
     command: [slurmctld]
     hostname: slurmctld
-    secrets: [munge_key, jwt_key]
+    secrets: [munge_key, jwt_key, internal_hmac_key]
+    environment:
+      NODE_CPUS: ${NODE_CPUS:?}
+      NODE_MEMORY_MB: ${NODE_MEMORY_MB:?}
+      # Job start/end events for the scripts-api (empty: none are sent).
+      SCRIPTS_API_EVENTS_URL: ${SCRIPTS_API_EVENTS_URL:-}
     volumes:
       - ./config/slurm:/etc/slurm-templates:ro
       - ${EXEC_ROOT:?}/slurm/ctld-state:/var/spool/slurmctld
@@ -180,6 +185,9 @@ secrets:
     file: ${EXEC_ROOT}/secrets/mariadb.password
   jwt_key:
     file: ${EXEC_ROOT}/secrets/jwt_hs256.key
+  # HMAC key of the API's internal routes (job events now, the egress layer later), hex.
+  internal_hmac_key:
+    file: ${EXEC_ROOT}/secrets/internal_hmac.key
 
 networks:
   control_net:

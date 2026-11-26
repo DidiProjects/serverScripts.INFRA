@@ -4,7 +4,8 @@
 #   entrypoint.sh slurmctld | slurmdbd | slurmd | slurmrestd | setup | client <command...>
 #
 # Keys come from Compose secrets (/run/secrets), never from the image: munge_key for the daemons,
-# jwt_key where JWTs are verified (slurmctld, slurmdbd). slurmrestd gets neither.
+# jwt_key where JWTs are verified (slurmctld, slurmdbd), internal_hmac_key where job events are
+# signed (slurmctld). slurmrestd gets none.
 set -euo pipefail
 
 role=${1:?usage: entrypoint.sh slurmctld|slurmdbd|slurmd|slurmrestd|setup|client <command...>}
@@ -67,6 +68,13 @@ install_jwt_key() {
   install -o slurm -g slurm -m 0600 /run/secrets/jwt_key /etc/slurm/jwt_hs256.key
 }
 
+# Where job-event.sh (PrologSlurmctld / EpilogSlurmctld, run as SlurmUser) posts, and the key it
+# signs with. Slurm hands those scripts a fixed environment, so both go to files.
+install_job_events() {
+  printf '%s\n' "${SCRIPTS_API_EVENTS_URL:-}" >/etc/slurm/job-events.url
+  install -o slurm -g slurm -m 0400 /run/secrets/internal_hmac_key /etc/slurm/internal_hmac.key
+}
+
 # slurmrestd authenticates every request with the caller's JWT (SLURM_JWT=daemon) and must not
 # hold the munge key, which would let it act as anyone.
 if [ "$role" != slurmrestd ]; then
@@ -76,6 +84,7 @@ case "$role" in
   slurmctld)
     render_config
     install_jwt_key
+    install_job_events
     # Bind mounts arrive owned by root; slurmctld drops to SlurmUser before writing state.
     chown slurm:slurm /var/spool/slurmctld /var/log/slurm
     log "starting"

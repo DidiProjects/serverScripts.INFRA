@@ -78,4 +78,6 @@ RUN install -d -o slurm -g slurm /var/spool/slurmctld /var/spool/slurmd /var/log
  && ldconfig
 
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
+# PrologSlurmctld / EpilogSlurmctld (slurm.conf): in the image, so nothing at runtime can swap it.
+COPY --chmod=0755 job-event.sh /usr/local/libexec/exec/job-event.sh
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
