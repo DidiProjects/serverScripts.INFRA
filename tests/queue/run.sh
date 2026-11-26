@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Queue acceptance (roadmap 0.3, 1.2-1.6, 2.1-2.6, 3.1-3.2): the queue comes up from deploy/compose.yml with people
+# Queue acceptance (roadmap 0.3, 1.2-1.6, 2.1-2.6, 3.1-3.2, 3.4): the queue comes up from deploy/compose.yml with people
 # from a test LDAP shaped like authentik's outpost; a person
 # not registered in accounting cannot run jobs; once registered, a job runs under that person's
 # uid and is recorded by slurmdbd; a job past its memory request is stopped by its cgroup;
@@ -582,5 +582,43 @@ inside=$(compose exec -T slurmd runuser -u ana -- sh -c 'apptainer exec --contai
   <"$here/inside_packages.sh" 2>&1 || true)
 [ "$(tail -1 <<<"$inside")" = packages ] || fail "packages inside the session: $inside"
 echo "ok: pip, R and npm install through the mirrors; publishing and direct internet are refused"
+
+# 14. Internet per project (roadmap 3.4, plan decision 12.24): a session the API opens with
+# internet runs in partition ide-net, gets the egress-proxy in its environment, and only its
+# job's cgroup reaches the proxy; another job of the same person does not. The proxy logs the
+# domain, never the path. Commands run inside each job with srun --overlap, as ana.
+in_job() { # job command...; runs in the job's cgroup, as its owner
+  local job=$1
+  shift
+  compose exec -T -u "$(compose exec -T slurmd id -u ana)" -w /tmp slurmctld \
+    srun --jobid="$job" --overlap --ntasks=1 --mem=0 "$@"
+}
+proxy_code() { # job; HTTP status of https://example.com through the egress-proxy, 000 if refused
+  in_job "$1" curl -s -o /dev/null -w '%{http_code}' --max-time 10 -x http://egress-proxy:3128 \
+    https://example.com/exec-path-check 2>/dev/null || true
+}
+hub POST /users/ana/servers/teste '{"ide": "jupyter", "cpus": 1, "hours": 1, "qos": "normal", "account": "proj-teste", "internet": true}' >/dev/null
+wait_ready jupyter
+net_job=$(compose exec -T slurmctld squeue -h -u ana -n sess-ana -o '%i %P')
+[ "${net_job#* }" = ide-net ] || fail "an internet session ran in partition '${net_job#* }'"
+net_job=${net_job%% *}
+plain_job=$(submit --partition=ide --cpus-per-task=1 --wrap 'sleep 300')
+code=""
+# The node's loop opens the proxy to the job's cgroup within 30 s.
+for _ in $(seq 1 12); do
+  code=$(proxy_code "$net_job")
+  [ "$code" != 000 ] && break
+  sleep 5
+done
+case "$code" in 2??|3??|4??) ;; *) fail "the internet session could not go out through the proxy ($code)" ;; esac
+[ "$(proxy_code "$plain_job")" = 000 ] || fail "a job without internet reached the egress-proxy"
+compose exec -T slurmd sh -c "tr '\0' '\n' </proc/\$(pgrep -f jupyterhub-singleuser | head -1)/environ" \
+  | grep -q '^HTTPS_PROXY=http://egress-proxy:3128$' || fail "the internet session has no proxy in its environment"
+logged=$(compose logs --no-log-prefix egress-proxy 2>/dev/null)
+grep -q "CONNECT example.com" <<<"$logged" || fail "the egress-proxy did not log the domain"
+! grep -q "exec-path-check" <<<"$logged" || fail "the egress-proxy logged a path"
+compose exec -T slurmctld scancel "$plain_job"
+stop_session
+echo "ok: only the internet session's job reaches the egress-proxy; it logs domains, never paths"
 
 echo "queue: all checks passed"
