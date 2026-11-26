@@ -19,6 +19,11 @@ SlurmdPidFile=/run/slurm/slurmd.pid
 SlurmctldLogFile=/var/log/slurm/slurmctld.log
 SlurmdLogFile=/var/log/slurm/slurmd.log
 
+# The scripts-api hears of every start and end at once (job-event.sh, in the image); it also
+# reconciles with slurmrestd, so a lost event only delays it.
+PrologSlurmctld=/usr/local/libexec/exec/job-event.sh
+EpilogSlurmctld=/usr/local/libexec/exec/job-event.sh
+
 # Every job lives in its own cgroup: CPUs and memory beyond the request are not reachable.
 ProctrackType=proctrack/cgroup
 TaskPlugin=task/cgroup

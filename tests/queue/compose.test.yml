@@ -7,3 +7,13 @@ services:
     networks:
       control_net:
         aliases: [ldap-outpost]
+
+  # The scripts-api's internal events route, checking signatures like the API.
+  scripts-api:
+    image: ${JUPYTERHUB_IMAGE}
+    profiles: [control]
+    entrypoint: [python3, /stub/api_stub.py]
+    volumes:
+      - ../tests/queue/api_stub.py:/stub/api_stub.py:ro
+    secrets: [internal_hmac_key]
+    networks: [control_net]

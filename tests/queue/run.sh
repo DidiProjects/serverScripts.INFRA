@@ -57,6 +57,7 @@ done
 head -c 1024 /dev/urandom >"$work/exec/secrets/munge.key"
 head -c 24 /dev/urandom | base64 >"$work/exec/secrets/mariadb.password"
 head -c 32 /dev/urandom >"$work/exec/secrets/jwt_hs256.key"
+head -c 32 /dev/urandom | od -An -tx1 | tr -d "[:space:]" >"$work/exec/secrets/internal_hmac.key"
 printf test-admin >"$work/exec/secrets/ldap_bind.password"
 hub_token=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' 
 ')
@@ -69,6 +70,7 @@ fi
 cat >"$work/.env" <<EOF
 EXEC_ROOT=$work/exec
 SLURM_IMAGE=$image
+SCRIPTS_API_EVENTS_URL=http://scripts-api:8000/internal/slurm/events
 SSSD_IMAGE=$sssd_image
 JUPYTERHUB_IMAGE=$hub_image
 HUB_AUTHENTICATOR=null
@@ -511,5 +513,22 @@ for ide in rstudio:/rstudio/:RStudio vscode:/vscode/:vscode-workbench; do
   stop_session
   echo "ok: $name runs in ana's job behind the hub, confined, on no TCP port, no download path"
 done
+
+# 11. Job events (roadmap 2.6): slurmctld tells the scripts-api of each start and end at once,
+# signed with the internal HMAC key; the stub checks the signature like the API.
+job=$(submit --partition=ide --cpus-per-task=1 --wrap 'exit 3')
+[ "$(wait_job "$job")" = FAILED ] || fail "event job $job did not end as FAILED"
+events=""
+for _ in $(seq 1 20); do
+  events=$(compose logs --no-log-prefix scripts-api 2>/dev/null | grep "\"job_id\": $job," || true)
+  [ "$(wc -l <<<"$events")" -ge 2 ] && break
+  sleep 1
+done
+grep -q "^event ok .*\"event\": \"start\"" <<<"$events" || fail "no signed start event for job $job: $events"
+grep -q "^event ok .*\"event\": \"end\".*\"exit_code\": \"3:0\"" <<<"$events" \
+  || fail "no signed end event with exit 3:0 for job $job: $events"
+! compose logs --no-log-prefix scripts-api 2>/dev/null | grep -q "bad-signature" \
+  || fail "an event reached the API with a bad signature"
+echo "ok: the API hears of each job's start and end, signed"
 
 echo "queue: all checks passed"

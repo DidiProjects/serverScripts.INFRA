@@ -86,7 +86,7 @@ papéis.
 
 | Container | Papel | Notas |
 |---|---|---|
-| `slurmctld` | controlador | `slurm.conf` gerado no boot com CPUs e memória da VM; `PrologSlurmctld`/`EpilogSlurmctld` chamam a API |
+| `slurmctld` | controlador | `slurm.conf` gerado no boot com CPUs e memória da VM; `PrologSlurmctld`/`EpilogSlurmctld` (`job-event.sh`, na imagem) avisam a API do início e do fim de cada job, assinados com a chave HMAC interna; nunca falham (prólogo com erro devolveria o job à fila) |
 | `slurmdbd` + `mariadb` | contabilidade | fair-share, histórico de uso; MariaDB oficial |
 | `slurmrestd` | API REST | `auth/jwt`; só na `control_net`; usado só pela API |
 | `slurmd` | nó de execução | roda sessões, preparações e lotes de IA |
