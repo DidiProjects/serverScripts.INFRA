@@ -63,15 +63,25 @@ prepare_cgroups() {
   log "cgroups ready: $(cat "$root/cgroup.subtree_control")"
 }
 
-# Every 30 s, as root, each running job's notice from Slurm's view of it (session-notice.sh); the
-# folders come from the node's Prolog and go with its Epilog.
-notice_loop() {
-  local dir
+# Every 30 s, as root, for each job on the node (folders from the node's Prolog, gone with its
+# Epilog): its notice from Slurm's view of it (session-notice.sh), and, for jobs in partition
+# ide-net, the firewall rule that lets their cgroup reach the egress-proxy. The rules are rebuilt
+# in one nft transaction; a job that ended in between makes it fail, and the next round retries.
+session_loop() {
+  local dir job cgroup rules error
   while sleep 30; do
+    rules="flush chain inet exec_sessions internet"
     for dir in /run/exec-notice/*/; do
       [ -d "$dir" ] || continue
-      /usr/local/libexec/exec/session-notice.sh "$(basename "$dir")" "${dir}notice" || true
+      job=$(basename "$dir")
+      /usr/local/libexec/exec/session-notice.sh "$job" "${dir}notice" || true
+      scontrol show job "$job" -o 2>/dev/null | grep -q " Partition=ide-net " || continue
+      cgroup=$(find /sys/fs/cgroup -maxdepth 5 -type d -name "job_$job" 2>/dev/null | head -1)
+      [ -n "$cgroup" ] || continue
+      cgroup=${cgroup#/sys/fs/cgroup/}
+      rules+=$'\n'"add rule inet exec_sessions internet socket cgroupv2 level $(( $(tr -cd / <<<"$cgroup" | wc -c) + 1 )) \"$cgroup\" tcp dport 3128 accept"
     done
+    error=$(nft -f - <<<"$rules" 2>&1) || log "internet rules not applied this round: $error"
   done
 }
 
@@ -119,7 +129,7 @@ case "$role" in
     # Sessions share this network namespace: without the rules, no node (fail closed).
     nft -f /usr/local/libexec/exec/session-firewall.nft || { log "session firewall not loaded"; exit 1; }
     log "session firewall loaded"
-    notice_loop &
+    session_loop &
     # Configless: slurm.conf and cgroup.conf come from slurmctld, so the node never needs a copy.
     log "starting"
     exec slurmd -D --conf-server "${SLURMCTLD_HOST:-slurmctld}"
