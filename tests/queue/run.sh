@@ -63,7 +63,8 @@ hub_token=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d '
 printf %s "$hub_token" >"$work/exec/secrets/hub_api.token"
 if [ -z "$sssd_image" ]; then
   sssd_image=serverscripts-sssd:test
-  docker build -q -t "$sssd_image" "$here/../../images/sssd" >/dev/null
+  docker buildx build -q --load --build-context shared="$here/../../images/shared" \
+    -t "$sssd_image" "$here/../../images/sssd" >/dev/null
 fi
 cat >"$work/.env" <<EOF
 EXEC_ROOT=$work/exec
