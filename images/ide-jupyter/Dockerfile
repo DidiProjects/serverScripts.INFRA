@@ -28,8 +28,10 @@ LABEL org.opencontainers.image.source=https://github.com/DidiProjects/serverScri
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
+# Ubuntu's security mirror fails mid-sync now and then ("Mirror sync in progress", CI
+# 2026-11-26): apt-get update is retried.
 # hadolint ignore=DL3008
-RUN apt-get update \
+RUN for _ in 1 2 3 4 5; do apt-get update && break; sleep 20; done \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       python3 python3-venv python3-dev build-essential git ca-certificates curl less nano \
  && rm -rf /var/lib/apt/lists/* \
