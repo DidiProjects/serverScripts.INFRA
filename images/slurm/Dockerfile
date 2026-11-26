@@ -80,4 +80,6 @@ RUN install -d -o slurm -g slurm /var/spool/slurmctld /var/spool/slurmd /var/log
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 # PrologSlurmctld / EpilogSlurmctld (slurm.conf): in the image, so nothing at runtime can swap it.
 COPY --chmod=0755 job-event.sh /usr/local/libexec/exec/job-event.sh
+# Run by each session job in the background: the end-of-session and inactivity notices.
+COPY --chmod=0755 session-notice.sh /usr/local/libexec/exec/session-notice.sh
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
