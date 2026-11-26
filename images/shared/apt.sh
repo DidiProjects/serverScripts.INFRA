@@ -10,6 +10,13 @@
 # rocker/rstudio's linux-libc-dev).
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive
+# A mirror that stops answering must fail the try, not hang the build (a local build sat for
+# 30 minutes on one).
+cat >/etc/apt/apt.conf.d/80-exec-timeouts <<'EOF'
+Acquire::http::Timeout "30";
+Acquire::https::Timeout "30";
+Acquire::Retries "3";
+EOF
 
 for attempt in 1 2 3 4 5; do
   if apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends "$@"; then
