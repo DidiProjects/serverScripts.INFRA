@@ -580,7 +580,7 @@ stop_session
 # 13. Packages (roadmap 3.2, plan decision 12.24): from inside a session, as ana, pip, R and npm
 # get packages through the internal mirrors at pacotes:8080; publishing is refused and the
 # mirrors' upstreams are not reachable directly.
-inside=$(compose exec -T slurmd runuser -u ana -- sh -c 'apptainer exec --containall --cleanenv \
+inside=$(compose exec -T slurmd runuser -u ana -- sh -c 'umask 0007; apptainer exec --containall --cleanenv \
   --home /srv/exec/projects/teste:/home/teste /srv/exec/images/ide-vscode.sif sh -s' \
   <"$here/inside_packages.sh" 2>&1 || true)
 [ "$(tail -1 <<<"$inside")" = packages ] || fail "packages inside the session: $inside"
@@ -687,5 +687,41 @@ for _ in $(seq 1 15); do
 done
 [ -z "$tokens" ] || fail "a job's token outlived it: $tokens"
 echo "ok: only the internet session's job reaches the egress-proxy, by its token; its records reach the API with the job, by domain only"
+
+# 15. Package preparation (roadmap 3.6, plan 5.3): the job the scripts-api submits as the person
+# before a session installs its list into the project's library, ~/.libs, with the session's
+# image and no project data (prep.sh binds only .libs); what fails is reported per package. The
+# session then finds it all.
+compose exec -T slurmd install -d -o root -g exec-proj-teste -m 2770 /srv/exec/prep-logs/teste
+prep_job=$(submit --partition=prep --qos=normal --account=proj-teste --cpus-per-task=2 --time=30 \
+  --job-name=prep-teste --output=/srv/exec/prep-logs/teste/s-prep.log \
+  --export='ALL,PREP_PROJECT=teste,PREP_SESSION=s-prep,PREP_IDE=vscode,PREP_R=jsonlite bad;name,PREP_PYTHON=six,PREP_NODE=left-pad' \
+  --wrap 'exec /usr/local/libexec/exec/prep.sh')
+prep_state=""
+for _ in $(seq 1 300); do
+  prep_state=$(compose exec -T slurmctld scontrol show job "$prep_job" -o 2>/dev/null | grep -o 'JobState=[A-Z_]*' | cut -d= -f2)
+  case "$prep_state" in COMPLETED|FAILED|CANCELLED|TIMEOUT|OUT_OF_MEMORY|NODE_FAIL) break ;; esac
+  sleep 1
+done
+prep_log=$(compose exec -T slurmd cat /srv/exec/prep-logs/teste/s-prep.log 2>&1 || true)
+[ "$prep_state" = COMPLETED ] || fail "the preparation job ended $prep_state: $prep_log"
+status=$(compose exec -T slurmd cat /srv/exec/prep-logs/teste/s-prep.json)
+python3 - "$status" <<'PY' || fail "preparation status: $status"
+import json, sys
+s = json.loads(sys.argv[1])
+assert (s["state"], s["total"], s["installed"]) == ("partial", 4, 2), s
+assert sorted((f["runtime"], f["package"], f["reason"]) for f in s["failed"]) == [
+    ("node", "left-pad", "npm is not in this IDE"), ("r", "bad;name", "invalid name")], s
+PY
+grep -q '^== r jsonlite' <<<"$prep_log" || fail "the preparation log has no package lines: $prep_log"
+# Symlinks (the venv's) always show rwx; only real files and folders count.
+others=$(compose exec -T slurmd find /srv/exec/projects/teste/.libs ! -type l -perm /o=rwx -print -quit)
+[ -z "$others" ] || fail "the project's library is open to others: $others"
+inside=$(compose exec -T slurmd runuser -u ana -- sh -c 'cd /tmp && apptainer exec --containall --cleanenv \
+  --home /srv/exec/projects/teste:/home/teste /srv/exec/images/ide-vscode.sif bash -i -s' \
+  <"$here/inside_prep.sh" 2>/dev/null || true)
+grep -q '^/home/teste/.libs/python/.*/six.py$' <<<"$inside" && grep -q '^/home/teste/.libs/r/' <<<"$inside" \
+  || fail "the session does not find the prepared packages: $inside"
+echo "ok: the preparation installs the list into the project's library, closed to others; the session finds it"
 
 echo "queue: all checks passed"
