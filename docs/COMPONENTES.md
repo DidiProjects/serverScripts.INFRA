@@ -168,10 +168,31 @@ Fica aberto, por natureza: o que aparece na tela (copiar, imprimir, *print scree
 conteúdo do Jupyter, pela qual os editores leem os arquivos. Por isso só membros do projeto abrem
 sessões. Envio de arquivos (upload) continua liberado.
 
-### Preparação de pacotes
-Não é um container: é um job na partição `prep`, com a **mesma imagem do IDE** pedido, sem o
-projeto montado (só `.libs/`), rede só para o `pkg-proxy`. Script em
-`deploy/config/slurm/prep.sh`.
+### Biblioteca do projeto (`~/.libs`)
+O que um projeto instala fica nele, para as próximas sessões, nunca na imagem (só leitura):
+- **Python:** venv em `~/.libs/python/<versão>`, criado no primeiro uso (`project-venv`); o
+  terminal o ativa (`libs.bashrc`) e o JupyterLab só oferece o kernel "Python (projeto)", que
+  roda dele. O ambiente do servidor (`/opt/ide`) continua fora do alcance do projeto.
+- **R:** `R_LIBS_USER=~/.libs/r/<versão>` (`Renviron.site`), primeiro no `.libPaths()`.
+- **npm:** instalações globais em `~/.libs/node` (`NPM_CONFIG_PREFIX`). As imagens ainda não
+  trazem Node.
+
+### Preparação de pacotes (`images/slurm/prep.sh`)
+- **O que é:** o script do job que a scripts-api submete como a pessoa, na partição `prep`, antes
+  de a sessão abrir. Não é um container: roda a **mesma imagem do IDE** pedido, com uma home vazia
+  só com `.libs/` do projeto montado (nenhum dado), e o firewall das sessões deixa só os espelhos.
+- **Entrada (ambiente do job):** `PREP_PROJECT`, `PREP_SESSION`, `PREP_IDE`, e as listas
+  `PREP_R`, `PREP_PYTHON`, `PREP_NODE` (separadas por espaço). Nomes inválidos (ou que um
+  instalador leria como opção) viram falha do pacote, nunca argumento.
+- **Instalação:** `exec_prep.py`, na imagem: um pacote por vez (`install.packages`, `pip` no
+  venv, `npm --global`), o que já está instalado fica. No JupyterLab, `ipykernel` entra sempre.
+- **Saída:** em `/srv/exec/prep-logs/<projeto>/`, pasta do grupo do projeto, criada pela
+  plataforma com a pasta do projeto: `<sessão>.json`, reescrito a cada pacote
+  (`{"state": "running" | "done" | "partial" | "failed", "total", "installed", "failed":
+  [{"runtime", "package", "reason"}]}`), e `<sessão>.log` (a saída do job, que a API indica no
+  `--output`): nomes de pacotes e mensagens dos instaladores.
+- Diferença do plano: R usa `install.packages` (binários do P3M pelo espelho), sem `pak`; versão
+  fixa só em Python (`==`) e npm (`@`).
 
 ---
 

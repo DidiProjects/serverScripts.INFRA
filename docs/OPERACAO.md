@@ -111,7 +111,7 @@ nas seguintes. Nada é construído no servidor.
 | Sintoma | Onde olhar | O que fazer |
 |---|---|---|
 | sessões paradas em "na fila" com servidor vazio | `scontrol show node`; tela Servidor | nó em `drain`? `scontrol update nodename=<n> state=resume` (ou "Liberar novas sessões") |
-| "Preparando pacotes" falha para todos | log de `prep` em `/srv/exec/prep-logs`; `pkg-proxy` | proxy/espelho fora ou sem internet |
+| "Preparando pacotes" falha para todos | `/srv/exec/prep-logs/<projeto>/<sessão>.log` e `.json`; `pkg-proxy` | proxy/espelho fora ou sem internet |
 | IDE não abre depois de "pronta" | logs do `jupyterhub` e do job (`/srv/exec/slurm-logs`) | porta do IDE não registrada; ver o prólogo |
 | pessoa nova não vê o projeto | `getent group exec-proj-<slug>` dentro do `slurmd` | cache do `sssd` (`sss_cache -G`); grupo no authentik |
 | disco de dados cheio | tela Projetos e retenção; `df -h /srv/exec` | projetos grandes, `pkg-cache`, `git-mirrors` |
