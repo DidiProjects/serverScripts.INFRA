@@ -17,4 +17,7 @@ packages:
 url_prefix: /npm/
 server:
   keepAliveTimeout: 60
-log: { type: stdout, format: pretty, level: warn }
+log:
+  type: stdout
+  format: pretty
+  level: warn
