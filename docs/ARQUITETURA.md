@@ -87,6 +87,10 @@ O IP do próprio nó também fica fechado: medido no PR 3.1, o tráfego para ele
 `::1` contam. O teste de dentro da sessão confere `slurmctld`, `slurmd` por nome e por
 `127.0.0.1`, e o proxy público do hub.
 
+Efeito colateral medido no CI (PR 3.4): passos `srun` de um job de pessoa não funcionam, porque o
+`slurmstepd` liga a saída do passo de volta ao `srun` com o uid da pessoa. Sessões e lotes não usam
+`srun`; se um dia precisarem, a porta de retorno do `srun` entra no firewall.
+
 Pela mesma regra, a pessoa nunca fala com o Slurm: o aviso de fim e de inatividade (decisão 12.23
 do plano) é escrito como root no nó, numa pasta por job criada pelo `Prolog` do nó.
 
