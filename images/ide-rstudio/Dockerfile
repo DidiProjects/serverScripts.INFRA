@@ -19,6 +19,13 @@ RUN --mount=type=bind,from=shared,target=/tmp/shared \
 RUN --mount=type=bind,from=common,target=/tmp/ide-common \
     /tmp/ide-common/install.sh "jupyter-rsession-proxy==${RSESSION_PROXY_VERSION}"
 
+# Session notices in RStudio (notice.Rprofile); later comes from the image's CRAN (Posit's
+# binaries for this Ubuntu).
+COPY notice.Rprofile /tmp/notice.Rprofile
+RUN install2.r --error --skipinstalled later \
+ && cat /tmp/notice.Rprofile >>"$(R RHOME)/etc/Rprofile.site" \
+ && rm /tmp/notice.Rprofile
+
 # An idle R session is never suspended (the session's end is the scripts-api's decision); file
 # downloads and publishing are off.
 COPY rsession.conf /etc/rstudio/rsession.conf

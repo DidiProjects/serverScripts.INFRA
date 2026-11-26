@@ -25,6 +25,9 @@ for option in $(cut -d= -f1 /etc/rstudio/rsession.conf); do
 done
 grep -qx "allow-file-downloads=0" /etc/rstudio/rsession.conf
 for u in rstudio ubuntu; do ! id "$u" >/dev/null 2>&1 || { echo "user $u is in the image"; exit 1; }; done
+Rscript -e "library(later)" >/dev/null
+grep -q /run/exec/notice "$(R RHOME)/etc/Rprofile.site"
+grep -q __exec_notice /etc/bash.bashrc
 jupyterhub-singleuser --version
 R --version | head -1
 '

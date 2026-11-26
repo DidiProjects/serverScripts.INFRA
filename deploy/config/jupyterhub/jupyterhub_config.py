@@ -118,7 +118,7 @@ c.JupyterHub.spawner_class = ExecSpawner
 # The hub runs as root inside its container and submits as the person; runuser takes the
 # primary group and supplementary groups (the project groups) from NSS (sssd).
 c.ExecSpawner.exec_prefix = "runuser -u {username} --"
-c.ExecSpawner.batch_script = """#!/bin/bash
+c.ExecSpawner.batch_script = r"""#!/bin/bash
 #SBATCH --partition={{partition}}
 #SBATCH --qos={{qos}}
 #SBATCH --account={{account}}
@@ -147,8 +147,14 @@ umask 0007
 for var in $(compgen -e | grep -E '^(JUPYTERHUB_|JPY_)'); do
   export "APPTAINERENV_${var}=${!var}"
 done
+# End-of-session and inactivity notices: written from Slurm's view of this job, read by the IDE
+# at /run/exec/notice (decision 12.23).
+notice_dir=$(mktemp -d /tmp/exec-notice.XXXXXX)
+: >"$notice_dir/notice"
+(while sleep 30; do /usr/local/libexec/exec/session-notice.sh "$SLURM_JOB_ID" "$notice_dir/notice" || true; done) &
 # The project folder is the only host path in the session, as its home.
-apptainer exec --containall --cleanenv --home "$project_dir:/home/{{project}}" /srv/exec/images/ide-{{ide}}.sif {{cmd}}
+apptainer exec --containall --cleanenv --home "$project_dir:/home/{{project}}" \
+  --bind "$notice_dir:/run/exec:ro" /srv/exec/images/ide-{{ide}}.sif {{cmd}}
 {{epilogue}}
 """
 # The IDE listens on the node's network so the hub's proxy reaches it at exec-node:<port>.

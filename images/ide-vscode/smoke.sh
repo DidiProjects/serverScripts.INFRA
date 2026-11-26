@@ -14,6 +14,9 @@ for flag in $flags; do
   grep -q -- "$flag" <<<"$help" || { echo "code-server does not know $flag"; exit 1; }
 done
 for u in rstudio ubuntu; do ! id "$u" >/dev/null 2>&1 || { echo "user $u is in the image"; exit 1; }; done
+[ -f /usr/lib/code-server/lib/vscode/extensions/exec-session-notice/package.json ] \
+  || { echo "session notice extension missing"; exit 1; }
+grep -q __exec_notice /etc/bash.bashrc
 code-server --version
 jupyterhub-singleuser --version
 R --version | head -1

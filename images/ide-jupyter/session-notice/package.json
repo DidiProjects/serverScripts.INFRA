@@ -1,0 +1,20 @@
+{
+  "name": "exec-session-notice",
+  "version": "1.0.0",
+  "description": "Shows the session's end and inactivity notices (exec platform, decision 12.23)",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "lib/index.js",
+  "files": ["lib/*.js"],
+  "jupyterlab": {
+    "extension": true,
+    "outputDir": "labextension"
+  },
+  "dependencies": {
+    "@jupyterlab/apputils": "^4.0.0",
+    "@jupyterlab/services": "^7.0.0"
+  },
+  "devDependencies": {
+    "@jupyter/builder": "1.3.0"
+  }
+}

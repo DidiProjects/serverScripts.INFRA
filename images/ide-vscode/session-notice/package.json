@@ -1,0 +1,14 @@
+{
+  "name": "exec-session-notice",
+  "displayName": "Avisos da sessão",
+  "description": "Shows the session's end and inactivity notices (exec platform, decision 12.23)",
+  "publisher": "exec",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "activationEvents": ["onStartupFinished"],
+  "main": "./extension.js"
+}
