@@ -9,7 +9,7 @@ image=${1:?usage: smoke.sh <image>}
 
 docker run --rm --entrypoint bash "$image" -euo pipefail -c '
 help=$(code-server --help)
-flags=$(grep -oE "\"--[a-z-]+" /etc/jupyter/jupyter_server_config.py | tr -d "\"")
+flags=$(grep -oE "\"--[a-z-]+" /usr/local/etc/jupyter/jupyter_server_config.py | tr -d "\"")
 for flag in $flags; do
   grep -q -- "$flag" <<<"$help" || { echo "code-server does not know $flag"; exit 1; }
 done

@@ -14,6 +14,7 @@ c.ServerProxy.servers = {
             "--disable-update-check",
             "--disable-workspace-trust",
             "--disable-getting-started-override",
+            "--disable-file-downloads",
             # Reconnecting hours later finds terminals and editors as they were: the session's
             # end is the scripts-api's decision, not code-server's (default 3 h).
             "--reconnection-grace-time=86400",

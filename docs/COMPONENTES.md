@@ -136,14 +136,35 @@ rodam como root por sessão.
 |---|---|
 | `ide-rstudio` | R 4.5, RStudio Server (open source), `jupyter-rsession-proxy`, Quarto, `pak`, Git, gcc/gfortran/make, GDAL/PROJ/GEOS, libs de sistema comuns do CRAN |
 | `ide-jupyter` | Python 3.12, JupyterLab, IRkernel (R), `uv`, Git, gcc, Quarto |
-| `ide-vscode` | `code-server` + `jupyter-vscode-proxy`, R, Python, Node 24, Git, gcc, Quarto |
+| `ide-vscode` | `code-server` (pelo `jupyter-server-proxy`), R, Python, Node 24, Git, gcc, Quarto |
+
+Feito na fase 2, sempre na versão mais nova: R 4.6.2 com RStudio 2026.11.0 (rocker, Ubuntu 26.04,
+fixado por *digest*), JupyterLab 4.6.6 sobre Ubuntu 24.04, code-server 4.146.0 sobre R 4.6.2. Quarto,
+Node, IRkernel, `uv` e as libs do CRAN entram com a fase 3, junto com a origem dos pacotes.
 
 Todas:
+- com o lado do servidor do JupyterHub em `images/ide-common` (versão igual à do hub);
+- RStudio e VS Code atrás do servidor do JupyterHub, **em socket Unix, nunca em porta TCP**: as
+  sessões dividem a rede do nó e esses IDEs não têm login próprio (quem autentica é o hub);
+- configuração só da imagem (`JUPYTER_CONFIG_DIR=/etc/jupyter`, `PYTHONNOUSERSITE=1`): um
+  `~/.jupyter` na pasta do projeto não desfaz as travas;
 - configuradas para o espelho ou proxy de pacotes (`.Rprofile`, `pip.conf`, `.npmrc`) e para o
   `git-gateway` (`url.<gateway>.insteadOf=https://github.com/`);
-- com download de arquivos desligado onde o IDE permite (a listar por IDE na fase 2);
 - com aviso de fim de sessão (mecanismo a definir na fase 2);
 - bibliotecas instaladas em `~/.libs/<runtime>` (pasta do projeto), não na imagem.
+
+**Download desligado (roadmap 2.5).** O que cada IDE permite fechar, e o que fica:
+
+| Onde | Fechado | Como |
+|---|---|---|
+| Servidor do JupyterHub (os três IDEs) | `/files/`, `/nbconvert/`, `/view/`; `/proxy/` (serviria qualquer coisa iniciada no terminal) | extensão `exec_guard` |
+| JupyterLab | comandos "Download" do menu e do navegador de arquivos | `labconfig/page_config.json` |
+| RStudio | download no painel Files; publicar (RPubs, Connect) | `rsession.conf`: `allow-file-downloads=0`, `allow-publish=0`, `allow-external-publish=0` |
+| VS Code | "Download..." no explorador | `code-server --disable-file-downloads` |
+
+Fica aberto, por natureza: o que aparece na tela (copiar, imprimir, *print screen*) e a API de
+conteúdo do Jupyter, pela qual os editores leem os arquivos. Por isso só membros do projeto abrem
+sessões. Envio de arquivos (upload) continua liberado.
 
 ### Preparação de pacotes
 Não é um container: é um job na partição `prep`, com a **mesma imagem do IDE** pedido, sem o

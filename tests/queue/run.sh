@@ -424,8 +424,7 @@ wait_ready() { # ide; fails with the job's and Apptainer's words if the IDE neve
   fail "ana's $1 session never became ready"
 }
 # What ana's own browser gets: a token of hers, made by the hub itself (the API never holds one).
-ana_token=$(compose exec -T jupyterhub jupyterhub token -f /etc/jupyterhub/jupyterhub_config.py ana 2>/dev/null | tail -1 | tr -d '
-')
+ana_token=$(compose exec -T jupyterhub jupyterhub token -f /etc/jupyterhub/jupyterhub_config.py ana 2>/dev/null | tail -1 | tr -d "[:space:]")
 [ -n "$ana_token" ] || fail "the hub made no token for ana"
 open_ide() { # path marker; the IDE's page through the hub's proxy, with ana's token
   local code=""
@@ -462,6 +461,24 @@ if compose exec -T slurmd runuser -u bia -- ls /srv/exec/projects/teste >/dev/nu
 fi
 echo "ok: a non-member cannot open the project folder"
 
+# 2.5: the single-user server's download paths are closed in every IDE, the generic /proxy/<port>
+# too (it would serve anything started in the terminal). The contents API, which editors read
+# files through, stays: what is on screen can always be copied.
+no_download() { # ide
+  local path code
+  for path in /files/criado.txt /nbconvert/html/criado.txt /view/criado.txt /proxy/8081/; do
+    code=$(compose exec -T slurmctld curl -s -o /dev/null -w '%{http_code}' \
+      -H "Authorization: token $ana_token" "http://jupyterhub:8000/user/ana/teste$path")
+    [ "$code" = 403 ] || fail "$1: $path answered $code, expected 403"
+  done
+  code=$(compose exec -T slurmctld curl -s -o /dev/null -w '%{http_code}' \
+    -H "Authorization: token $ana_token" "http://jupyterhub:8000/user/ana/teste/api/contents/criado.txt")
+  [ "$code" = 200 ] || fail "$1: the contents API answered $code with ana's token"
+}
+no_download jupyter
+open_ide /lab docmanager-extension:download
+echo "ok: JupyterLab has no download path or command"
+
 # The promise of the product: the session lives on with no browser, for its whole time.
 sleep 30
 st=$(compose exec -T slurmctld squeue -h -u ana -n sess-ana -o %T)
@@ -490,8 +507,9 @@ for ide in rstudio:/rstudio/:RStudio vscode:/vscode/:vscode-workbench; do
   [ "$(tail -1 <<<"$inside")" = confined ] || fail "inside the $name session: $inside"
   ports=$(compose exec -T slurmd sh -c 'for p in $(pgrep -f "rserver|code-server"); do ls -l /proc/$p/fd 2>/dev/null; done | grep -o "socket:\[[0-9]*\]" | tr -d "socket:[]" | while read -r i; do grep -h " $i " /proc/net/tcp /proc/net/tcp6; done' || true)
   [ -z "$ports" ] || fail "$name listens on the node's network: $ports"
+  no_download "$name"
   stop_session
-  echo "ok: $name runs in ana's job behind the hub, confined, on no TCP port"
+  echo "ok: $name runs in ana's job behind the hub, confined, on no TCP port, no download path"
 done
 
 echo "queue: all checks passed"
