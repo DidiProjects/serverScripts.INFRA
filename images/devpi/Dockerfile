@@ -11,6 +11,6 @@ RUN pip install --no-cache-dir "devpi-server==${DEVPI_SERVER_VERSION}" \
  && install -d -o devpi -g devpi /var/lib/devpi
 
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
-USER devpi
+USER 995
 EXPOSE 3141
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
