@@ -19,7 +19,8 @@ RUN --mount=type=bind,from=common,target=/tmp/ide-common \
 RUN --mount=type=bind,from=common,target=/tmp/ide-common \
     /tmp/ide-common/install.sh "jupyter-rsession-proxy==${RSESSION_PROXY_VERSION}"
 
-# Session notices in RStudio (notice.Rprofile); later comes from the image's dated CRAN snapshot.
+# Session notices in RStudio (notice.Rprofile); later comes from the image's CRAN (Posit's
+# binaries for this Ubuntu).
 COPY notice.Rprofile /tmp/notice.Rprofile
 RUN install2.r --error --skipinstalled later \
  && cat /tmp/notice.Rprofile >>"$(R RHOME)/etc/Rprofile.site" \

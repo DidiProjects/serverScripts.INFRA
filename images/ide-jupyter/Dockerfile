@@ -9,10 +9,7 @@ ARG JUPYTERLAB_VERSION=4.6.6
 FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS notice-extension
 ARG JUPYTERLAB_VERSION
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-# hadolint ignore=DL3008
-RUN for _ in 1 2 3 4 5; do apt-get update && break; sleep 20; done \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-venv \
- && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=bind,from=common,target=/tmp/ide-common /tmp/ide-common/apt.sh python3 python3-venv
 RUN python3 -m venv /build && /build/bin/pip install --no-cache-dir "jupyterlab==${JUPYTERLAB_VERSION}"
 # "jupyter labextension build" runs the jupyter-builder command (a dependency of JupyterLab 4.6)
 # by name, so the venv must be on PATH (CI, 2026-11-26: "No such file or directory").
