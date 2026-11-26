@@ -63,6 +63,18 @@ prepare_cgroups() {
   log "cgroups ready: $(cat "$root/cgroup.subtree_control")"
 }
 
+# Every 30 s, as root, each running job's notice from Slurm's view of it (session-notice.sh); the
+# folders come from the node's Prolog and go with its Epilog.
+notice_loop() {
+  local dir
+  while sleep 30; do
+    for dir in /run/exec-notice/*/; do
+      [ -d "$dir" ] || continue
+      /usr/local/libexec/exec/session-notice.sh "$(basename "$dir")" "${dir}notice" || true
+    done
+  done
+}
+
 # HS256 key that verifies the tokens the scripts-api signs for each person (AuthAltTypes).
 install_jwt_key() {
   install -o slurm -g slurm -m 0600 /run/secrets/jwt_key /etc/slurm/jwt_hs256.key
@@ -104,6 +116,10 @@ case "$role" in
     ;;
   slurmd)
     prepare_cgroups
+    # Sessions share this network namespace: without the rules, no node (fail closed).
+    nft -f /usr/local/libexec/exec/session-firewall.nft || { log "session firewall not loaded"; exit 1; }
+    log "session firewall loaded"
+    notice_loop &
     # Configless: slurm.conf and cgroup.conf come from slurmctld, so the node never needs a copy.
     log "starting"
     exec slurmd -D --conf-server "${SLURMCTLD_HOST:-slurmctld}"

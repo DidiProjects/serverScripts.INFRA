@@ -147,14 +147,16 @@ umask 0007
 for var in $(compgen -e | grep -E '^(JUPYTERHUB_|JPY_)'); do
   export "APPTAINERENV_${var}=${!var}"
 done
-# End-of-session and inactivity notices: written from Slurm's view of this job, read by the IDE
-# at /run/exec/notice (decision 12.23).
-notice_dir=$(mktemp -d /tmp/exec-notice.XXXXXX)
-: >"$notice_dir/notice"
-(while sleep 30; do /usr/local/libexec/exec/session-notice.sh "$SLURM_JOB_ID" "$notice_dir/notice" || true; done) &
+# End-of-session and inactivity notices (decision 12.23), read by the IDE at /run/exec/notice:
+# the node's Prolog makes the folder and slurmd's entrypoint writes it as root from Slurm's view
+# of this job, so the person never talks to Slurm (roadmap 3.1).
+notice_bind=()
+if [ -d "/run/exec-notice/$SLURM_JOB_ID" ]; then
+  notice_bind=(--bind "/run/exec-notice/$SLURM_JOB_ID:/run/exec:ro")
+fi
 # The project folder is the only host path in the session, as its home.
 apptainer exec --containall --cleanenv --home "$project_dir:/home/{{project}}" \
-  --bind "$notice_dir:/run/exec:ro" /srv/exec/images/ide-{{ide}}.sif {{cmd}}
+  "${notice_bind[@]}" /srv/exec/images/ide-{{ide}}.sif {{cmd}}
 {{epilogue}}
 """
 # The IDE listens on the node's network so the hub's proxy reaches it at exec-node:<port>.

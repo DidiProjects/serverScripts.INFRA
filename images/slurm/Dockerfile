@@ -77,4 +77,8 @@ COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY --chmod=0755 job-event.sh /usr/local/libexec/exec/job-event.sh
 # Run by each session job in the background: the end-of-session and inactivity notices.
 COPY --chmod=0755 session-notice.sh /usr/local/libexec/exec/session-notice.sh
+# Prolog / Epilog of the compute node (slurm.conf): each job's notice folder.
+COPY --chmod=0755 session-prolog.sh session-epilog.sh /usr/local/libexec/exec/
+# The compute node's network rules for sessions, loaded by entrypoint.sh (roadmap 3.1).
+COPY session-firewall.nft /usr/local/libexec/exec/session-firewall.nft
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

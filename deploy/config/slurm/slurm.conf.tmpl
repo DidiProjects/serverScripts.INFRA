@@ -23,6 +23,9 @@ SlurmdLogFile=/var/log/slurm/slurmd.log
 # reconciles with slurmrestd, so a lost event only delays it.
 PrologSlurmctld=/usr/local/libexec/exec/job-event.sh
 EpilogSlurmctld=/usr/local/libexec/exec/job-event.sh
+# On the node, as root: each job's notice folder (decision 12.23).
+Prolog=/usr/local/libexec/exec/session-prolog.sh
+Epilog=/usr/local/libexec/exec/session-epilog.sh
 
 # Every job lives in its own cgroup: CPUs and memory beyond the request are not reachable.
 ProctrackType=proctrack/cgroup
