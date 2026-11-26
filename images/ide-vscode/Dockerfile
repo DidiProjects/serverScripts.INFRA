@@ -2,17 +2,17 @@
 # on a Unix socket. Never a TCP port: sessions share the node's network, and code-server runs
 # with --auth none behind the hub. Runs inside a Slurm job through Apptainer, with the project
 # folder as home.
-FROM rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c
+FROM rocker/r-ver:4.6.2@sha256:b344cf44c8cfb787d9e091cb88a9694fbc771e7600edaa7b545030babfc05bf3
 
-ARG CODE_SERVER_VERSION=4.145.2
-ARG CODE_SERVER_SHA256=7eddbdeaab34380bde3ac3bbadce58fe2f5722c4877f331ea593ae797c2517e1
+ARG CODE_SERVER_VERSION=4.146.0
+ARG CODE_SERVER_SHA256=e4825ae7afb441dfa63a4f579c121569de7c7958d2f35c3d18d803c8a3c7018f
 
 LABEL org.opencontainers.image.source=https://github.com/DidiProjects/serverScripts.INFRA
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # rocker images are pinned by digest and age: their packages are brought up to date here (Trivy,
-# 2026-11-26: fixed critical CVEs in linux-libc-dev of the rocker 4.5.2 images).
+# 2026-11-26: fixed critical CVEs in linux-libc-dev of the rocker images).
 # Ubuntu's security mirror fails mid-sync now and then ("Mirror sync in progress", CI
 # 2026-11-26): apt-get update is retried.
 # hadolint ignore=DL3008
