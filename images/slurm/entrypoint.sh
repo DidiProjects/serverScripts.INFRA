@@ -68,7 +68,7 @@ prepare_cgroups() {
 # ide-net, the firewall rule that lets their cgroup reach the egress-proxy. The rules are rebuilt
 # in one nft transaction; a job that ended in between makes it fail, and the next round retries.
 session_loop() {
-  local dir job cgroup rules error
+  local dir job cgroup rules error depth level
   while sleep 30; do
     rules="flush chain inet exec_sessions internet"
     for dir in /run/exec-notice/*/; do
@@ -79,7 +79,14 @@ session_loop() {
       cgroup=$(find /sys/fs/cgroup -maxdepth 5 -type d -name "job_$job" 2>/dev/null | head -1)
       [ -n "$cgroup" ] || continue
       cgroup=${cgroup#/sys/fs/cgroup/}
-      rules+=$'\n'"add rule inet exec_sessions internet socket cgroupv2 level $(( $(tr -cd / <<<"$cgroup" | wc -c) + 1 )) \"$cgroup\" tcp dport 3128 accept"
+      # nft's level counts from the host's cgroup root, which this container (its own cgroup
+      # namespace) cannot see: its depth there is unknown (CI, 2026-11-26: the level counted from
+      # here never matched). The job's cgroup id exists at one level only, so one rule per
+      # candidate level matches exactly once.
+      depth=$(( $(tr -cd / <<<"$cgroup" | wc -c) + 1 ))
+      for level in $(seq "$depth" $(( depth + 8 ))); do
+        rules+=$'\n'"add rule inet exec_sessions internet socket cgroupv2 level $level \"$cgroup\" tcp dport 3128 accept"
+      done
     done
     error=$(nft -f - <<<"$rules" 2>&1) || log "internet rules not applied this round: $error"
   done
