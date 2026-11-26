@@ -31,7 +31,8 @@ RUN install2.r --error --skipinstalled later \
 COPY rsession.conf /etc/rstudio/rsession.conf
 
 # Config only from the image (a ~/.jupyter in the project is never read) and no user site
-# packages shadowing the server's.
+# packages shadowing the server's; npm, where a person installs it, uses the internal mirror.
 ENV PATH=/opt/ide/bin:$PATH \
     JUPYTER_CONFIG_DIR=/etc/jupyter \
-    PYTHONNOUSERSITE=1
+    PYTHONNOUSERSITE=1 \
+    NPM_CONFIG_REGISTRY=http://pacotes:8080/npm/
