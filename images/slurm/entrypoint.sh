@@ -63,6 +63,20 @@ prepare_cgroups() {
   log "cgroups ready: $(cat "$root/cgroup.subtree_control")"
 }
 
+# The cgroup of a job on this node, relative to /sys/fs/cgroup, read from one of its processes:
+# the job's own cgroup when the path has one (job_<id>), else that process's. Looking for a
+# directory named job_<id> found nothing in CI (2026-11-26); the process's own cgroup file is the
+# source of truth.
+job_cgroup() {
+  local pid path
+  pid=$(scontrol listpids "$1" 2>/dev/null | awk 'NR > 1 && $1 ~ /^[0-9]+$/ { print $1; exit }')
+  [ -n "$pid" ] && path=$(cut -d: -f3- "/proc/$pid/cgroup" 2>/dev/null) && [ -n "$path" ] || return 1
+  case "$path" in
+    */job_"$1"/*) path=${path%%/job_"$1"/*}/job_$1 ;;
+  esac
+  echo "${path#/}"
+}
+
 # Every 30 s, as root, for each job on the node (folders from the node's Prolog, gone with its
 # Epilog): its notice from Slurm's view of it (session-notice.sh), and, for jobs in partition
 # ide-net, the firewall rule that lets their cgroup reach the egress-proxy. The rules are rebuilt
@@ -76,13 +90,10 @@ session_loop() {
       job=$(basename "$dir")
       /usr/local/libexec/exec/session-notice.sh "$job" "${dir}notice" || true
       scontrol show job "$job" -o 2>/dev/null | grep -q " Partition=ide-net " || continue
-      cgroup=$(find /sys/fs/cgroup -maxdepth 5 -type d -name "job_$job" 2>/dev/null | head -1)
-      [ -n "$cgroup" ] || continue
-      cgroup=${cgroup#/sys/fs/cgroup/}
+      cgroup=$(job_cgroup "$job") || continue
       # nft's level counts from the host's cgroup root, which this container (its own cgroup
-      # namespace) cannot see: its depth there is unknown (CI, 2026-11-26: the level counted from
-      # here never matched). The job's cgroup id exists at one level only, so one rule per
-      # candidate level matches exactly once.
+      # namespace) cannot see: its depth there is unknown. The job's cgroup id exists at one
+      # level only, so one rule per candidate level matches exactly once.
       depth=$(( $(tr -cd / <<<"$cgroup" | wc -c) + 1 ))
       for level in $(seq "$depth" $(( depth + 8 ))); do
         rules+=$'\n'"add rule inet exec_sessions internet socket cgroupv2 level $level \"$cgroup\" tcp dport 3128 accept"
