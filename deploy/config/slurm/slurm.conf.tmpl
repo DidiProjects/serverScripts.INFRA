@@ -69,5 +69,8 @@ NodeName=exec-node CPUs=${NODE_CPUS} RealMemory=${NODE_MEMORY_MB} State=UNKNOWN
 # cores carry gets more cores, never someone else's memory. AI batches follow the same rule: CI
 # showed Slurm does not preempt a batch to free memory for a pending reserved session.
 PartitionName=ide Nodes=exec-node Default=YES MaxTime=12:00:00 AllowQos=alta,normal DefMemPerCPU=${MEM_PER_CPU} MaxMemPerCPU=${MEM_PER_CPU} State=UP
+# Sessions of projects the admin opened to the internet (plan decision 12.24): same limits as ide;
+# the node opens the egress-proxy to the jobs of this partition only (session-firewall.nft).
+PartitionName=ide-net Nodes=exec-node MaxTime=12:00:00 AllowQos=alta,normal DefMemPerCPU=${MEM_PER_CPU} MaxMemPerCPU=${MEM_PER_CPU} State=UP
 PartitionName=prep Nodes=exec-node MaxTime=00:30:00 AllowQos=alta,normal DefMemPerCPU=${MEM_PER_CPU} MaxMemPerCPU=${MEM_PER_CPU} State=UP
 PartitionName=llm Nodes=exec-node MaxTime=7-00:00:00 AllowQos=fundo DefMemPerCPU=${MEM_PER_CPU} MaxMemPerCPU=${MEM_PER_CPU} State=UP
