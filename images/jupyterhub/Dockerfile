@@ -11,13 +11,12 @@ ARG CHP_VERSION=5.4.0
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# hadolint ignore=DL3008,DL3016
-RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-venv nodejs npm \
+# hadolint ignore=DL3016
+RUN --mount=type=bind,from=shared,target=/tmp/shared \
+    /tmp/shared/apt.sh python3 python3-venv nodejs npm \
  && npm install -g --omit=dev "configurable-http-proxy@${CHP_VERSION}" \
  && npm cache clean --force \
- && apt-get purge -y npm && apt-get autoremove -y \
- && rm -rf /var/lib/apt/lists/*
+ && apt-get purge -y npm && apt-get autoremove -y
 
 RUN python3 -m venv /opt/hub \
  && /opt/hub/bin/pip install --no-cache-dir \

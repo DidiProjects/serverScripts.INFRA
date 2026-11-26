@@ -14,13 +14,10 @@ ARG SLURM_SHA256=386a0d624fa7c730cf4dfa9171bf6dc66b6816b5683242c5271879999a54a9a
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# hadolint ignore=DL3008
-RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      build-essential bzip2 ca-certificates curl pkg-config python3 \
+RUN --mount=type=bind,from=shared,target=/tmp/shared \
+    /tmp/shared/apt.sh build-essential bzip2 ca-certificates curl pkg-config python3 \
       libmunge-dev libjwt-dev libjson-c-dev libhttp-parser-dev libyaml-dev libmariadb-dev \
-      libdbus-1-dev libhwloc-dev liblz4-dev libbpf-dev \
- && rm -rf /var/lib/apt/lists/*
+      libdbus-1-dev libhwloc-dev liblz4-dev libbpf-dev
 
 WORKDIR /src
 RUN curl -fsSL -o slurm.tar.bz2 "https://download.schedmd.com/slurm/slurm-${SLURM_VERSION}.tar.bz2" \
@@ -54,18 +51,16 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # local user of the queue, never a person, and runs no jobs (accounting.sh).
 RUN groupadd --system --gid 990 slurm && useradd --system --uid 990 --gid slurm --no-create-home slurm  && groupadd --system --gid 991 slurmrestd  && useradd --system --uid 991 --gid slurmrestd --no-create-home slurmrestd  && groupadd --system --gid 992 scripts-api  && useradd --system --uid 992 --gid scripts-api --no-create-home --shell /usr/sbin/nologin scripts-api
 
-# hadolint ignore=DL3008
-RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates curl gettext-base tzdata munge libmunge2 libjwt2 libjson-c5 libhttp-parser2.9 libyaml-0-2 \
+RUN --mount=type=bind,from=shared,target=/tmp/shared \
+    /tmp/shared/apt.sh ca-certificates curl gettext-base tzdata munge libmunge2 libjwt2 libjson-c5 libhttp-parser2.9 libyaml-0-2 \
       libmariadb3 libdbus-1-3 libhwloc15 libnuma1 liblz4-1 libbpf1 nftables libnss-sss \
  && base="https://github.com/apptainer/apptainer/releases/download/v${APPTAINER_VERSION}" \
  && curl -fsSL -o /tmp/apptainer.deb "$base/apptainer_${APPTAINER_VERSION}_amd64.deb" \
  && curl -fsSL -o /tmp/apptainer-suid.deb "$base/apptainer-suid_${APPTAINER_VERSION}_amd64.deb" \
  && echo "${APPTAINER_SHA256}  /tmp/apptainer.deb" | sha256sum -c - \
  && echo "${APPTAINER_SUID_SHA256}  /tmp/apptainer-suid.deb" | sha256sum -c - \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /tmp/apptainer.deb /tmp/apptainer-suid.deb \
- && rm -rf /tmp/apptainer*.deb /var/lib/apt/lists/*
+ && /tmp/shared/apt.sh /tmp/apptainer.deb /tmp/apptainer-suid.deb \
+ && rm -f /tmp/apptainer*.deb
 
 COPY --from=build /out/ /
 

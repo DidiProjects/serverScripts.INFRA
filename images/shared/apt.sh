@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# apt-get for the IDE images: update, upgrade and install as one unit, up to five tries.
+# apt-get for every image: update, upgrade and install as one unit, up to five tries. Mounted from
+# the bake named context "shared".
 #
 #   apt.sh <package or .deb>...
 #
