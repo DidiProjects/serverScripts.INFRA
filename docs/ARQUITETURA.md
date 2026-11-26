@@ -63,7 +63,7 @@ Cada rede é uma rede Docker própria. Um container só entra nas redes de que p
 |---|---|---|
 | `edge_net` (interna) | `edge-tunnel`, `edge` | o túnel do Pangolin só enxerga o Caddy |
 | `front_net` (interna) | `edge`, `scripts-api`, `jupyterhub` | o Caddy só alcança a API e o hub |
-| `control_net` (interna) | `scripts-api`, `scripts-worker`, `scripts-db`, `openbao`, `slurmctld`, `slurmrestd`, `slurmdbd`, `mariadb`, `ldap-outpost`, `storage-gateway`, `jupyterhub` | serviços de controle entre si |
+| `control_net` (interna) | `scripts-api`, `scripts-worker`, `scripts-db`, `openbao`, `slurmctld`, `slurmrestd`, `slurmdbd`, `mariadb`, `ldap-outpost`, `storage-gateway`, `jupyterhub`, `egress-log` | serviços de controle entre si |
 | `compute_net` (interna) | `slurmd`, `slurmctld`, `jupyterhub`, `pkg-proxy`, `git-gateway`, `egress-proxy` | o nó de execução fala com o controlador, o hub alcança os IDEs, as sessões alcançam a camada de saída |
 | `egress_net` (com saída) | `pkg-proxy`, `git-gateway`, `egress-proxy`, `ldap-outpost`, `edge-tunnel`, `edge` (DNS-01) | os únicos containers com rota para a internet |
 
@@ -106,7 +106,7 @@ O resolvedor próprio, que só conhece os nomes dos proxies, entra com os proxie
 | `control` | `scripts-api`, `scripts-worker`, `scripts-db`, `openbao`, `slurmctld`, `slurmdbd`, `mariadb`, `slurmrestd`, `ldap-outpost`, `sssd`, `storage-gateway` | sempre |
 | `compute` | `slurmd`, `sssd` | sempre (e em cada nó extra, no futuro) |
 | `ide` | `jupyterhub` | sempre |
-| `egress` | `pkg-proxy`, `git-gateway`, `egress-proxy` | sempre |
+| `egress` | `pkg-proxy`, `git-gateway`, `egress-proxy`, `egress-log` | sempre |
 | `edge` | `edge`, `edge-tunnel` | sempre, depois de destravar o disco |
 | `backup` | `restic` (tarefa agendada) | sempre |
 
