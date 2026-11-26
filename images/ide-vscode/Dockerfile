@@ -24,6 +24,9 @@ RUN apt-get update \
 
 RUN --mount=type=bind,from=common,target=/tmp/ide-common /tmp/ide-common/install.sh
 
+# Built-in, so it loads for every person and cannot be uninstalled from the project.
+COPY session-notice /usr/lib/code-server/lib/vscode/extensions/exec-session-notice
+
 # Next to the shared /etc/jupyter config, which it adds to.
 COPY jupyter_server_config.py /usr/local/etc/jupyter/jupyter_server_config.py
 
