@@ -13,12 +13,13 @@ RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       python3 python3-venv nodejs ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-# Since JupyterLab 4.6, "jupyter labextension build" comes from jupyter-builder.
-RUN python3 -m venv /build && /build/bin/pip install --no-cache-dir \
-      "jupyterlab==${JUPYTERLAB_VERSION}" "jupyter-builder==1.3.0"
+RUN python3 -m venv /build && /build/bin/pip install --no-cache-dir "jupyterlab==${JUPYTERLAB_VERSION}"
+# "jupyter labextension build" runs the jupyter-builder command (a dependency of JupyterLab 4.6)
+# by name, so the venv must be on PATH (CI, 2026-11-26: "No such file or directory").
+ENV PATH=/build/bin:$PATH
 COPY session-notice /src
 WORKDIR /src
-RUN /build/bin/jlpm install && /build/bin/jupyter labextension build .
+RUN jlpm install && jupyter labextension build .
 
 FROM ubuntu:24.04
 ARG JUPYTERLAB_VERSION
