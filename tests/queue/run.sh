@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Queue acceptance (roadmap 0.3, 1.2-1.6, 2.1-2.4): the queue comes up from deploy/compose.yml with people
+# Queue acceptance (roadmap 0.3, 1.2-1.6, 2.1-2.6, 3.1): the queue comes up from deploy/compose.yml with people
 # from a test LDAP shaped like authentik's outpost; a person
 # not registered in accounting cannot run jobs; once registered, a job runs under that person's
 # uid and is recorded by slurmdbd; a job past its memory request is stopped by its cgroup;
@@ -457,7 +457,7 @@ inside=$(compose exec -T slurmd runuser -u ana -- sh -c 'umask 0007; apptainer e
   --home /srv/exec/projects/teste:/home/teste /srv/exec/images/ide-jupyter.sif sh -s' \
   <"$here/inside_session.sh" 2>&1 || true)
 [ "$(tail -1 <<<"$inside")" = confined ] || fail "inside the session: $inside"
-echo "ok: the session sees only its project folder; node, Slurm, munge and Docker stay out"
+echo "ok: the session sees only its project folder; node, Slurm, munge and Docker stay out; its network reaches only the hub's API"
 if compose exec -T slurmd runuser -u bia -- ls /srv/exec/projects/teste >/dev/null 2>&1; then
   fail "bia, not a member, can read the project folder"
 fi

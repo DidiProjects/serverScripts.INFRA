@@ -19,6 +19,14 @@ done
 homes=$(find /home -mindepth 1 -maxdepth 1 | tr '\n' ' ')
 [ "$homes" = "/home/teste " ] || fail "other homes visible: $homes"
 
+# Network (roadmap 3.1): the hub's API, which the IDE registers with, and nothing of the node or
+# of Slurm, by any address.
+reach() { timeout 3 bash -c "</dev/tcp/$1/$2" 2>/dev/null; }
+reach jupyterhub 8081 || fail "the hub's API is not reachable"
+for target in slurmctld:6817 exec-node:6818 127.0.0.1:6818 jupyterhub:8000; do
+  ! reach "${target%:*}" "${target#*:}" || fail "$target is reachable from the session"
+done
+
 echo data >"$HOME/criado.txt" || fail "cannot write in the project"
 [ "$(stat -c %g "$HOME/criado.txt")" = 20001 ] || fail "new file group is $(stat -c %g "$HOME/criado.txt")"
 [ "$(stat -c %a "$HOME/criado.txt")" = 660 ] || fail "new file mode is $(stat -c %a "$HOME/criado.txt")"
