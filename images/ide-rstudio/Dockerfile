@@ -2,7 +2,7 @@
 # jupyter-rsession-proxy, which starts rserver as the person on a Unix socket. Never a TCP port:
 # sessions share the node's network, and rserver runs with --auth-none behind the hub.
 # Runs inside a Slurm job through Apptainer, with the project folder as home.
-FROM rocker/rstudio:4.5.2@sha256:0e6bb7e2548ade65938bde746aac665021ddd8f75fab814c44986eca312d4547
+FROM rocker/rstudio:4.6.2@sha256:ab667f419a10edc60f95da38149644d6f9eea266216b51dcce1d4df9e36dfcd6
 
 ARG RSESSION_PROXY_VERSION=2.5.1
 
@@ -13,7 +13,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # rocker's "rstudio" user and the base "ubuntu" user are removed: a session sees no home but its
 # project's.
 # rocker images are pinned by digest and age: their packages are brought up to date here (Trivy,
-# 2026-11-26: 89 fixed critical CVEs in linux-libc-dev of rocker/rstudio 4.5.2).
+# 2026-11-26: 89 fixed critical CVEs in linux-libc-dev of rocker/rstudio 4.5.2, digest-pinned).
 # Ubuntu's security mirror fails mid-sync now and then ("Mirror sync in progress", CI
 # 2026-11-26): apt-get update is retried.
 # hadolint ignore=DL3008
