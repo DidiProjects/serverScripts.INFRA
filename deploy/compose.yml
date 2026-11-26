@@ -170,9 +170,46 @@ services:
         aliases: [exec-node]
     depends_on: [slurmctld, sssd]
 
+  # Package mirrors (plan decision 12.24). Sessions know only http://pacotes:8080 (compute_net);
+  # the mirrors behind it reach the internet through egress_net and are never on compute_net.
+  pkg-proxy:
+    image: nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+    profiles: [egress]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp, /var/cache/nginx]
+    volumes:
+      - ./config/pkg/nginx.conf:/etc/nginx/nginx.conf:ro
+      - pkg_p3m:/var/cache/pkg/p3m
+    networks:
+      compute_net:
+        aliases: [pacotes]
+      egress_net: {}
+
+  devpi:
+    image: ${DEVPI_IMAGE:?set DEVPI_IMAGE in deploy/.env}
+    profiles: [egress]
+    restart: unless-stopped
+    volumes:
+      - pkg_devpi:/var/lib/devpi
+    networks: [egress_net]
+
+  verdaccio:
+    image: verdaccio/verdaccio:7.1.2@sha256:4addf64c2fd5f86e963444e8a482d7cd20cd2243e01470d548bdb23d0cd609de
+    profiles: [egress]
+    restart: unless-stopped
+    volumes:
+      - ./config/pkg/verdaccio.yaml:/verdaccio/conf/config.yaml:ro
+      - pkg_verdaccio:/verdaccio/storage
+    networks: [egress_net]
+
 volumes:
   sss_pipes:
   sss_mc:
+  # Caches of public packages only: Docker volumes, outside the encrypted project data.
+  pkg_p3m:
+  pkg_devpi:
+  pkg_verdaccio:
 
 secrets:
   ldap_bind_password:
@@ -194,3 +231,5 @@ networks:
     internal: true
   compute_net:
     internal: true
+  # The only network with a route out: the egress layer's upstream side.
+  egress_net: {}

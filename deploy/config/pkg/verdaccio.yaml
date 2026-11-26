@@ -1,0 +1,20 @@
+# npm mirror for the sessions (plan decision 12.24), behind pkg-proxy at http://pacotes:8080/npm/.
+# Nobody can sign up, log in or publish: it only caches what sessions install from npmjs.
+storage: /verdaccio/storage
+auth:
+  htpasswd:
+    file: /verdaccio/storage/htpasswd
+    max_users: -1
+uplinks:
+  npmjs:
+    url: https://registry.npmjs.org/
+packages:
+  '**':
+    access: $all
+    publish: no-one-publishes
+    unpublish: no-one-publishes
+    proxy: npmjs
+url_prefix: /npm/
+server:
+  keepAliveTimeout: 60
+log: { type: stdout, format: pretty, level: warn }
