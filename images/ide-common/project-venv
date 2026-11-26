@@ -1,0 +1,9 @@
+#!/bin/sh
+# Prints the project's Python environment, ~/.libs/python/<version>, making it on first use: what
+# a session pip-installs stays in the project for its next sessions (plan 5.3), never in the
+# read-only image.
+venv=$HOME/.libs/python/$(/usr/bin/python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+if [ ! -x "$venv/bin/python" ]; then
+  mkdir -p "$HOME/.libs/python" && /usr/bin/python3 -m venv "$venv" >&2 || exit 1
+fi
+echo "$venv"
