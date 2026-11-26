@@ -14,8 +14,10 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # project's.
 # rocker images are pinned by digest and age: their packages are brought up to date here (Trivy,
 # 2026-11-26: 89 fixed critical CVEs in linux-libc-dev of rocker/rstudio 4.5.2).
+# Ubuntu's security mirror fails mid-sync now and then ("Mirror sync in progress", CI
+# 2026-11-26): apt-get update is retried.
 # hadolint ignore=DL3008
-RUN apt-get update \
+RUN for _ in 1 2 3 4 5; do apt-get update && break; sleep 20; done \
  && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-venv \
  && rm -rf /var/lib/apt/lists/* \
