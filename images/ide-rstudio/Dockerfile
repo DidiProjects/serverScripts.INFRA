@@ -1,0 +1,30 @@
+# RStudio session image: RStudio Server (open source) behind the single-user server, through
+# jupyter-rsession-proxy, which starts rserver as the person on a Unix socket. Never a TCP port:
+# sessions share the node's network, and rserver runs with --auth-none behind the hub.
+# Runs inside a Slurm job through Apptainer, with the project folder as home.
+FROM rocker/rstudio:4.5.2@sha256:0e6bb7e2548ade65938bde746aac665021ddd8f75fab814c44986eca312d4547
+
+ARG RSESSION_PROXY_VERSION=2.5.1
+
+LABEL org.opencontainers.image.source=https://github.com/DidiProjects/serverScripts.INFRA
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# rocker's "rstudio" user and the base "ubuntu" user are removed: a session sees no home but its
+# project's.
+# hadolint ignore=DL3008
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-venv \
+ && rm -rf /var/lib/apt/lists/* \
+ && for u in rstudio ubuntu; do if id "$u" >/dev/null 2>&1; then userdel --remove "$u" 2>/dev/null; fi; done
+
+COPY --from=common requirements.txt /tmp/ide-requirements.txt
+RUN python3 -m venv /opt/ide \
+ && /opt/ide/bin/pip install --no-cache-dir -r /tmp/ide-requirements.txt \
+      "jupyter-rsession-proxy==${RSESSION_PROXY_VERSION}" \
+ && rm /tmp/ide-requirements.txt
+
+# An idle R session is never suspended: the session's end is the scripts-api's decision.
+COPY rsession.conf /etc/rstudio/rsession.conf
+
+ENV PATH=/opt/ide/bin:$PATH
