@@ -150,7 +150,9 @@ Todas:
   `~/.jupyter` na pasta do projeto não desfaz as travas;
 - configuradas para o espelho ou proxy de pacotes (`.Rprofile`, `pip.conf`, `.npmrc`) e para o
   `git-gateway` (`url.<gateway>.insteadOf=https://github.com/`);
-- com aviso de fim de sessão (mecanismo a definir na fase 2);
+- com aviso de fim de sessão e de inatividade (decisão 12.23 do plano): o job escreve o aviso em
+  `/run/exec/notice` e cada IDE o mostra (extensão no JupyterLab e no VS Code, `Rprofile.site` no
+  RStudio, linha em todo terminal);
 - bibliotecas instaladas em `~/.libs/<runtime>` (pasta do projeto), não na imagem.
 
 **Download desligado (roadmap 2.5).** O que cada IDE permite fechar, e o que fica:

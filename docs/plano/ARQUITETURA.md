@@ -613,6 +613,18 @@ sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
     o relatório de uso ao fim da sessão mostra isso. Descartada: a API segurar e liberar sessões
     "assim que possível" conforme a memória das reservas (mais lógica, CPU e memória
     independentes).
+23. **Aviso de fim e de inatividade dentro do IDE (2026-11-26):** a fonte é o próprio job no
+    Slurm. Em segundo plano no script da sessão, `session-notice.sh` lê a cada 30 s o fim do job
+    (o limite de tempo, já com prorrogações) e o aviso de inatividade que a API deixa no
+    comentário do job (`exec-idle:<horário do encerramento>`, gravado pela identidade de operador
+    via slurmrestd). Ele escreve o aviso pronto em `/run/exec/notice`, montado só para leitura na
+    sessão: 30 e 5 minutos antes do fim, e o de inatividade. Cada IDE só mostra o que está lá:
+    notificação no JupyterLab (extensão própria), aviso no VS Code (extensão embutida), janela e
+    linha no console do RStudio (`Rprofile.site`) e linha em todo terminal. Motivo: o fim real
+    está no Slurm, então prorrogar ou encurtar a sessão muda o aviso sem a API precisar alcançar a
+    sessão, e a sessão continua sem rota para a API. Limite aceito: no RStudio, um script rodando
+    no console adia a janela até ele terminar; o terminal e o e-mail cobrem esse caso. Descartada:
+    página ou banner do hub (o IDE ocupa a aba inteira, e o hub não entra nas páginas do IDE).
 
 **Em aberto, para as próximas rodadas de detalhe:**
 

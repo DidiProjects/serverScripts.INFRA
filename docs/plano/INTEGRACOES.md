@@ -183,7 +183,7 @@ O `llama-server` tem API compatível com a da OpenAI, mas só é usado de dentro
 |---|---|
 | **E-mail (SMTP)** | sessão pronta; previsão adiantou; 30 min para o fim; aviso de inatividade; sessão encerrada; falha na preparação de pacotes; aviso de retenção (7 dias); reserva confirmada (serviços) |
 | **SSE do portal** | atualização ao vivo das telas abertas (seção 11.2) |
-| **Dentro do IDE** | aviso de 30 e 5 minutos para o fim. Mecanismo a definir na fase 2 (extensão do IDE ou página do hub) |
+| **Dentro do IDE** | aviso de 30 e 5 minutos para o fim e de inatividade. O job lê do Slurm o fim e o comentário `exec-idle:<horário>` que a API grava no job, e cada IDE mostra (decisão 12.23) |
 | **Webhooks para serviços externos** | opcional: `batch.finished`, `reservation.started`, assinados com HMAC |
 
 ---
@@ -253,7 +253,8 @@ gráfico de consumo ao vivo de cada sessão (só a amostragem de CPU usada pela 
    `EpilogSlurmctld` com um segredo próprio; confirmar que uma reserva com `Users=<pessoa>` garante
    a sessão marcada.
 2. **Fase 2:** confirmar `user_options` → batchspawner para reserva e `begin_time`; definir o aviso
-   de fim dentro de cada IDE; listar quais downloads cada IDE permite desligar.
+   de fim dentro de cada IDE (feito: decisão 12.23); listar quais downloads cada IDE permite
+   desligar (feito: COMPONENTES do serverScripts.INFRA).
 3. **Fase 3:** inspeção TLS ou espelhos no `pkg-proxy`; protocolo do `git-gateway` (HTTP
    inteligente do Git, com checagem de `receive-pack`).
 4. **Fase 4:** agente de cgroup ou `sstat` para a inatividade; limiar para o e-mail de previsão
