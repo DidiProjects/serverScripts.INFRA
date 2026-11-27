@@ -31,7 +31,10 @@ c.JupyterHub.load_roles = [
     {
         "name": "scripts-api",
         "services": ["scripts-api"],
-        "scopes": ["admin:users", "admin:servers", "read:users", "read:servers", "servers"],
+        # admin:server_state: batchspawner's job id, which the API follows the session by.
+        "scopes": [
+            "admin:users", "admin:servers", "admin:server_state", "read:users", "read:servers", "servers",
+        ],
     },
 ]
 
