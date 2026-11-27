@@ -8,12 +8,12 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # People and project groups come from sssd (socket shared by the sssd container), as on the node.
 RUN --mount=type=bind,from=shared,target=/tmp/shared \
-    /tmp/shared/apt.sh libnss-sss util-linux \
+    /tmp/shared/apt.sh libnss-sss util-linux gocryptfs fuse3 \
  && sed -i -E 's/^(passwd|group):.*/\1: files sss/' /etc/nsswitch.conf \
  && install -d -m 0755 /run/storage-gateway
 
 COPY gateway.py ops.py /opt/storage-gateway/
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-# Root, by exception: setpriv to each person needs SETUID and SETGID (Compose drops the rest).
-# gocryptfs (4.2) adds /dev/fuse and SYS_ADMIN.
+# Root, by exception: setpriv to each person needs SETUID and SETGID, and gocryptfs (encrypted
+# projects, 4.2) /dev/fuse and SYS_ADMIN (Compose drops the rest).
 ENTRYPOINT ["python3", "-I", "/opt/storage-gateway/gateway.py"]

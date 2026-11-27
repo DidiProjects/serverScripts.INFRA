@@ -72,11 +72,18 @@ Legenda de privilégios: **nenhum** = usuário não root, sistema de arquivos so
   componentes vazios, caracteres de controle, nomes acima de 255 bytes e a pasta interna
   `.uploads` (onde ficam os envios em andamento, fora da listagem).
 - **Capacidades:** `cap_drop: ALL` e só `SETUID`, `SETGID` (o `setpriv`), `DAC_OVERRIDE` e `FOWNER`
-  (o `destroy`, que apaga arquivos de todos os membros). Sem `CHOWN`: quem cria a pasta do projeto
-  é a plataforma. `/srv/exec/projects` precisa deixar todos atravessarem (`0755`); cada pasta de
+  (o `destroy`, que apaga arquivos de todos os membros), `CHOWN` (o `create`) e `SYS_ADMIN` com
+  `/dev/fuse` (o gocryptfs), com o perfil AppArmor padrão desligado só neste container (ele recusa
+  montagens). `/srv/exec/projects` precisa deixar todos atravessarem (`0755`); cada pasta de
   projeto (`2770 root:exec-proj-<slug>`) decide o resto.
-- **gocryptfs:** monta o projeto em `mnt/gw-<operação>` com a chave recebida da API para aquela
-  operação, e desmonta ao terminar (com tempo de vida curto para operações seguidas).
+- **gocryptfs (4.2):** cada projeto em `/srv/exec/projects/<slug>` é texto cifrado (nomes e
+  conteúdo). Para cada operação, o gateway o abre num ponto do próprio tmpfs (`/run/gw-mnt`, nunca
+  no volume do socket) com a chave que a scripts-api manda no cabeçalho `X-Project-Key` daquela
+  chamada, e fecha ao terminar; `-sharedstorage`, porque uma sessão pode estar com ele aberto.
+  Chave errada: `403 bad_key`; projeto cifrado sem chave: `422 key_required`. `usage` e `destroy`
+  trabalham no texto cifrado, sem chave. `create` (como root) cria a pasta do grupo, cifrada com a
+  chave, com a raiz em texto claro `2770 root:exec-proj-<slug>`. Sem rede, o gateway não pede a
+  chave a ninguém: ela chega com o pedido da API, que é quem fala com o OpenBao.
 - **Privilégios (exceção):** precisa de `SETUID`, `SETGID` e `/dev/fuse` com `SYS_ADMIN` para o
   gocryptfs. Sem rede: só o socket unix.
 - **Logs:** operação, projeto, uid, resultado, tamanho, `sha256("<slug>/<caminho>")`; nunca o nome.
@@ -129,8 +136,14 @@ usuário, o iniciador setuid do Apptainer (namespaces de montagem e dispositivos
 Apptainer não cria o container da sessão. Compensações: não tem portas expostas, fica numa rede
 interna, as sessões rodam isoladas pelo Apptainer como a pessoa, e a VM isola do resto do
 servidor.
-O prólogo e o epílogo (`deploy/config/slurm/prolog.sh`, `epilog.sh`) são os únicos scripts que
-rodam como root por sessão.
+O prólogo e o epílogo (`images/slurm/session-prolog.sh`, `session-epilog.sh`) são os únicos
+scripts que rodam como root por sessão. Para um job (sessão ou preparação) de projeto cifrado, o
+prólogo pede a chave à scripts-api (`project-key.py`: `POST /internal/projects/<slug>/key` com
+`{"job_id"}`, assinado com a chave HMAC interna; a API só responde para um job vivo daquele
+projeto) e a passa ao gocryptfs por um pipe, nunca por arquivo, ambiente ou linha de comando,
+que os processos dos jobs no nó conseguem ler. O projeto aberto fica em `/srv/exec/mnt/<job>`,
+a home da sessão; o epílogo fecha. Sem chave, o prólogo não falha (drenaria o nó): o job encontra
+o projeto fechado e para sozinho.
 
 **Testes:** e2e de sessão, limites e preempção.
 

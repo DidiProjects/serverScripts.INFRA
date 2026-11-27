@@ -53,6 +53,14 @@ cn: exec-proj-teste
 gidNumber: 20001
 member: cn=ana,ou=users,dc=ldap,dc=goauthentik,dc=io
 
+# An encrypted project (roadmap 4.2), created through the storage-gateway in the queue test.
+dn: cn=exec-proj-cifra,ou=groups,dc=ldap,dc=goauthentik,dc=io
+objectClass: groupOfNames
+objectClass: extensibleObject
+cn: exec-proj-cifra
+gidNumber: 20003
+member: cn=ana,ou=users,dc=ldap,dc=goauthentik,dc=io
+
 # Not a project group: must stay out of the VM.
 dn: cn=financeiro,ou=groups,dc=ldap,dc=goauthentik,dc=io
 objectClass: groupOfNames

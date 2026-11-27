@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(tempfile.mkdtemp(prefix="gw-"))
 os.environ["PROJECTS_ROOT"] = str(ROOT / "projects")
 os.environ["SOCKET_PATH"] = str(ROOT / "gw.sock")
+os.environ["MOUNT_ROOT"] = str(ROOT / "mnt")
 
 import gateway  # noqa: E402
 
@@ -32,6 +33,8 @@ def setup_accounts():
         sh("useradd", "-u", str(uid), "-g", str(uid), "-M", name)
     sh("groupadd", "-g", "20001", "exec-proj-painel")
     sh("groupadd", "-g", "20002", "exec-proj-outro")
+    sh("groupadd", "-g", "20003", "exec-proj-cifra")
+    sh("usermod", "-aG", "exec-proj-cifra", "ana")
     sh("usermod", "-aG", "exec-proj-painel", "ana")
     sh("usermod", "-aG", "exec-proj-painel", "bia")
     sh("usermod", "-aG", "exec-proj-outro", "caio")
@@ -57,12 +60,13 @@ class UnixHTTP(http.client.HTTPConnection):
         self.sock.connect(os.environ["SOCKET_PATH"])
 
 
-def call(op, payload=None, body=None, query=None):
+def call(op, payload=None, body=None, query=None, key=None):
     connection = UnixHTTP("gateway")
+    headers = {"X-Project-Key": key} if key else {}
     if body is not None:
-        connection.request("POST", f"/v1/{op}?{query}", body=body)
+        connection.request("POST", f"/v1/{op}?{query}", body=body, headers=headers)
     else:
-        connection.request("POST", f"/v1/{op}", body=json.dumps(payload or {}))
+        connection.request("POST", f"/v1/{op}", body=json.dumps(payload or {}), headers=headers)
     response = connection.getresponse()
     try:
         return response.status, json.loads(response.read())
@@ -74,21 +78,26 @@ def as_(person, op, **fields):
     return call(op, {"project": "painel", "person": person, **fields})
 
 
-class GatewayTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        setup_accounts()
-        cls.logs = io.StringIO()
-        cls.redirect = contextlib.redirect_stderr(cls.logs)
-        cls.redirect.__enter__()
-        server = gateway.Server(os.environ["SOCKET_PATH"], gateway.Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        cls.server = server
+LOGS = io.StringIO()
+_REDIRECT = contextlib.redirect_stderr(LOGS)
+_SERVER = None
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.server.shutdown()
-        cls.redirect.__exit__(None, None, None)
+
+def setUpModule():  # noqa: N802  (unittest's name)
+    global _SERVER
+    setup_accounts()
+    _REDIRECT.__enter__()
+    _SERVER = gateway.Server(os.environ["SOCKET_PATH"], gateway.Handler)
+    threading.Thread(target=_SERVER.serve_forever, daemon=True).start()
+
+
+def tearDownModule():  # noqa: N802
+    _SERVER.shutdown()
+    _REDIRECT.__exit__(None, None, None)
+
+
+class GatewayTest(unittest.TestCase):
+    logs = LOGS
 
     def upload(self, person, dest, data):
         upload_id = str(uuid.uuid4())
@@ -204,6 +213,46 @@ class GatewayTest(unittest.TestCase):
         self.assertEqual(list((ROOT / "projects/painel").iterdir()), [])
         self.assertTrue(Path("/etc/passwd").exists())
         self.assertTrue((project / "keep-outside").exists())
+
+
+KEY = "chave-do-projeto-cifra-0123456789abcdef"
+
+
+class EncryptedProjectTest(unittest.TestCase):
+    """Projects encrypted with gocryptfs (roadmap 4.2): opened only for each operation, with the
+    key the scripts-api sends; never readable on disk."""
+
+    def test_10_an_encrypted_project_from_creation_to_files(self):
+        def cifra(op, key=KEY, **fields):
+            return call(op, {"project": "cifra", "person": "ana", **fields}, key=key)
+
+        self.assertEqual(call("create", {"project": "cifra"}, key=KEY)[0], 200)
+        self.assertEqual(call("create", {"project": "cifra"}, key=KEY)[1]["error"], "exists")
+        folder = ROOT / "projects/cifra"
+        self.assertTrue((folder / "gocryptfs.conf").is_file())
+        self.assertEqual((folder.stat().st_gid, folder.stat().st_mode & 0o7777), (20003, 0o2770))
+
+        self.assertEqual(cifra("list", key=None, path="")[1]["error"], "key_required")
+        self.assertEqual(cifra("list", key="errada", path="")[1]["error"], "bad_key")
+        self.assertEqual(cifra("mkdir", path="contratos")[0], 200)
+        upload_id = str(uuid.uuid4())
+        cifra("upload_open", upload_id=upload_id, dest="contratos/acordo-secreto.txt", length=5)
+        status, reply = call("upload_append", body=b"12345", key=KEY,
+                             query=f"project=cifra&person=ana&upload_id={upload_id}&offset=0")
+        self.assertEqual(status, 200, reply)
+        self.assertEqual(cifra("upload_commit", upload_id=upload_id)[0], 200)
+        listing = cifra("list", path="contratos")[1]["entries"]
+        self.assertEqual([(e["name"], e["uid"]) for e in listing], [("acordo-secreto.txt", 10001)])
+
+        on_disk = [str(p) for p in folder.rglob("*")]
+        self.assertFalse(any("contratos" in p or "acordo" in p for p in on_disk), on_disk)
+        self.assertFalse(any(b"12345" in p.read_bytes() for p in folder.rglob("*") if p.is_file()))
+        self.assertGreater(cifra("usage", key=None)[1]["bytes"], 0)
+        # Every operation unmounted what it opened.
+        self.assertEqual(os.listdir(ROOT / "mnt"), [])
+        self.assertNotIn(str(ROOT / "mnt"), Path("/proc/mounts").read_text())
+        self.assertEqual(call("list", {"project": "cifra", "person": "bia", "path": ""}, key=KEY)[0], 403)
+        self.assertEqual(call("destroy", {"project": "cifra", "confirm": "cifra"})[0], 200)
 
 
 if __name__ == "__main__":

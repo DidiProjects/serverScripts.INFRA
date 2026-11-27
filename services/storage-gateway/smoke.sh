@@ -7,6 +7,8 @@ set -euo pipefail
 
 image=${1:?usage: smoke.sh <image>}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-docker run --rm -v "$here/test_gateway.py:/opt/storage-gateway/test_gateway.py:ro" \
+# FUSE for gocryptfs, as in Compose (deploy/compose.yml).
+docker run --rm --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor=unconfined \
+  -v "$here/test_gateway.py:/opt/storage-gateway/test_gateway.py:ro" \
   -w /opt/storage-gateway --entrypoint python3 "$image" -m unittest -v test_gateway
 echo "storage-gateway smoke ok"
