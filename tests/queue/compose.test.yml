@@ -33,3 +33,8 @@ services:
       GIT_UPSTREAM_MODE: token
       GIT_UPSTREAM_URL: http://fake-github:8000
     depends_on: [fake-github]
+
+  # The scripts-api's side of the storage-gateway's socket, for step 17.
+  storage-gateway:
+    volumes:
+      - ../tests/queue/storage_client.py:/stub/storage_client.py:ro

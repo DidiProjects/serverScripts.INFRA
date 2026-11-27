@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Queue acceptance (roadmap 0.3, 1.2-1.6, 2.1-2.6, 3.1-3.2, 3.4-3.5): the queue comes up from deploy/compose.yml with people
+# Queue acceptance (roadmap 0.3, 1.2-1.6, 2.1-2.6, 3.1-3.6, 4.1): the queue comes up from deploy/compose.yml with people
 # from a test LDAP shaped like authentik's outpost; a person
 # not registered in accounting cannot run jobs; once registered, a job runs under that person's
 # uid and is recorded by slurmdbd; a job past its memory request is stopped by its cgroup;
@@ -20,6 +20,7 @@ hub_image=${JUPYTERHUB_IMAGE:-serverscripts-jupyterhub:dev}
 devpi_image=${DEVPI_IMAGE:-serverscripts-devpi:dev}
 egress_log_image=${EGRESS_LOG_IMAGE:-serverscripts-egress-log:dev}
 git_gateway_image=${GIT_GATEWAY_IMAGE:-serverscripts-git-gateway:dev}
+storage_gateway_image=${STORAGE_GATEWAY_IMAGE:-serverscripts-storage-gateway:dev}
 declare -A ide_images=(
   [jupyter]=${IDE_JUPYTER_IMAGE:-serverscripts-ide-jupyter:dev}
   [rstudio]=${IDE_RSTUDIO_IMAGE:-serverscripts-ide-rstudio:dev}
@@ -78,6 +79,7 @@ SLURM_IMAGE=$image
 DEVPI_IMAGE=$devpi_image
 EGRESS_LOG_IMAGE=$egress_log_image
 GIT_GATEWAY_IMAGE=$git_gateway_image
+STORAGE_GATEWAY_IMAGE=$storage_gateway_image
 SCRIPTS_API_EVENTS_URL=http://scripts-api:8000/internal/slurm/events
 EGRESS_EVENTS_URL=http://scripts-api:8000/internal/egress/events
 SSSD_IMAGE=$sssd_image
@@ -766,5 +768,29 @@ grep -q '"source":"git","destination":"github.com/org/app","method":"push",[^}]*
 ! grep -q -e analysis.py -e vendas <<<"$records" || fail "a git record carries a file name: $records"
 stop_session
 echo "ok: a session pushes to its project's linked repository through the git-gateway; data files and other repositories are refused"
+
+# 17. Files (roadmap 4.1): the storage-gateway, on its socket as the scripts-api calls it, acts as
+# the person from LDAP (through sssd, as the node): ana, a member, makes a folder and uploads a
+# file, which lands as hers in the project group; bia, not a member, is refused. Its log carries
+# no names.
+upload_id=1b4e28ba-2fa1-11d2-883f-0016d3cca427
+sha=$(printf 'a,b\n1,2\n' | sha256sum | cut -d' ' -f1)
+replies=$(compose exec -T storage-gateway python3 -I /stub/storage_client.py <<EOF
+["mkdir", {"project": "teste", "person": "ana", "path": "entrada"}]
+["upload_open", {"project": "teste", "person": "ana", "upload_id": "$upload_id"}]
+["upload_append", {"project": "teste", "person": "ana", "upload_id": "$upload_id", "offset": 0, "data": "a,b\n1,2\n"}]
+["upload_commit", {"project": "teste", "person": "ana", "upload_id": "$upload_id", "dest": "entrada/vendas.csv", "length": 8, "sha256": "$sha"}]
+["list", {"project": "teste", "person": "ana", "path": "entrada"}]
+["list", {"project": "teste", "person": "bia", "path": ""}]
+EOF
+)
+statuses=$(python3 -c 'import json, sys; print(" ".join(str(json.loads(l)[0]) for l in sys.stdin))' <<<"$replies")
+[ "$statuses" = "200 200 200 200 200 403" ] || fail "storage-gateway answered $statuses: $replies"
+grep -q '"name": "vendas.csv", "type": "file", "size": 8' <<<"$replies" || fail "the upload is not listed: $replies"
+owner=$(compose exec -T slurmd stat -c '%U %G %a' /srv/exec/projects/teste/entrada/vendas.csv)
+[ "$owner" = "ana exec-proj-teste 660" ] || fail "the uploaded file is '$owner', expected ana's in the project group"
+! compose logs --no-log-prefix storage-gateway 2>/dev/null | grep -q -e vendas -e entrada \
+  || fail "the storage-gateway logged a name"
+echo "ok: the storage-gateway acts as the person from LDAP; a non-member is refused; no names in its log"
 
 echo "queue: all checks passed"

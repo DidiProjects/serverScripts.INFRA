@@ -53,8 +53,30 @@ services:
       mariadb:
         condition: service_healthy
 
-  # People and project groups from LDAP for every container that needs them (slurmctld, slurmd),
-  # served through the sss_pipes socket. LDAP_URI points at authentik's outpost.
+  # The scripts-api's only way to project files (roadmap 4.1): each operation as the person
+  # (setpriv), over a Unix socket in the storage_gw volume that only the scripts-api also mounts.
+  # No network. Root by exception, with only what setpriv and closing a project need.
+  storage-gateway:
+    image: ${STORAGE_GATEWAY_IMAGE:?set STORAGE_GATEWAY_IMAGE in deploy/.env}
+    profiles: [control]
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    # setpriv to each person; destroy removes files of every member.
+    cap_add: [SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    volumes:
+      - ${EXEC_ROOT}/projects:/srv/exec/projects
+      - storage_gw:/run/storage-gateway
+      - sss_pipes:/var/lib/sss/pipes
+      - sss_mc:/var/lib/sss/mc:ro
+    depends_on:
+      sssd:
+        condition: service_started
+
+  # People and project groups from LDAP for every container that needs them (slurmctld, slurmd,
+  # storage-gateway), served through the sss_pipes socket. LDAP_URI points at authentik's outpost.
   sssd:
     image: ${SSSD_IMAGE:?set SSSD_IMAGE in deploy/.env}
     profiles: [control, compute]
@@ -279,6 +301,8 @@ volumes:
   # egress-log's sockets.
   session_tokens:
   egress_log:
+  # The storage-gateway's socket, shared only with the scripts-api.
+  storage_gw:
 
 secrets:
   ldap_bind_password:
