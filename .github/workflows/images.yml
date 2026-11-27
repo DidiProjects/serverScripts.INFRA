@@ -43,7 +43,7 @@ jobs:
     env:
       REGISTRY: ghcr.io/didiprojects
       TAG: ${{ github.sha }}
-      IMAGES: slurm sssd jupyterhub ide-jupyter ide-rstudio ide-vscode devpi egress-log git-gateway
+      IMAGES: slurm sssd jupyterhub ide-jupyter ide-rstudio ide-vscode devpi egress-log git-gateway storage-gateway
     steps:
       - uses: actions/checkout@v4
 
@@ -90,6 +90,7 @@ jobs:
           DEVPI_IMAGE: ${{ env.REGISTRY }}/serverscripts-devpi:${{ env.TAG }}
           EGRESS_LOG_IMAGE: ${{ env.REGISTRY }}/serverscripts-egress-log:${{ env.TAG }}
           GIT_GATEWAY_IMAGE: ${{ env.REGISTRY }}/serverscripts-git-gateway:${{ env.TAG }}
+          STORAGE_GATEWAY_IMAGE: ${{ env.REGISTRY }}/serverscripts-storage-gateway:${{ env.TAG }}
         run: tests/queue/run.sh "$REGISTRY/serverscripts-slurm:$TAG"
 
       # A fixable critical vulnerability fails the job, so it is never published.

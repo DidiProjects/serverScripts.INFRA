@@ -1,0 +1,175 @@
+"""storage-gateway (roadmap 4.1): the scripts-api's only way to a project's files.
+
+HTTP over a Unix socket (SOCKET_PATH), which only the scripts-api's container mounts. Every
+operation names the project and the person; the gateway checks, through NSS (sssd, the same
+accounts the node has), that the person is in the project's group exec-proj-<slug> and that the
+project folder belongs to that group, then runs the operation in a child process reduced to the
+person with setpriv (ops.py): what they may touch is the kernel's decision, as in a session.
+`destroy` (closing a project) is the one operation run as root, and needs the slug twice.
+
+There is no read: no operation returns a file's bytes. Logs carry the operation, project, uid,
+size and the sha256 of each path ("<slug>/<path>"), never a name.
+
+    POST /v1/<op>                       JSON {"project", "person", ...the operation's fields}
+    POST /v1/upload_append?project=&person=&upload_id=&offset=    the bytes as the body
+"""
+
+import grp
+import hashlib
+import json
+import os
+import pwd
+import re
+import socketserver
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+PROJECTS = Path(os.environ.get("PROJECTS_ROOT", "/srv/exec/projects"))
+SOCKET_PATH = os.environ.get("SOCKET_PATH", "/run/storage-gateway/gw.sock")
+OPS_SCRIPT = str(Path(__file__).with_name("ops.py"))
+GROUP_PREFIX = "exec-proj-"
+MAX_JSON = 1024 * 1024
+MAX_APPEND = 64 * 1024 * 1024
+TIMEOUT = 600
+
+_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
+_USER = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._-]{0,63}$")
+PERSON_OPS = {"list", "mkdir", "rename", "move", "delete", "upload_open", "upload_append", "upload_commit",
+              "upload_abort", "usage"}
+STATUS = {"ok": 200, "not_found": 404, "forbidden": 403, "not_member": 403, "exists": 409,
+          "offset_mismatch": 409, "invalid_path": 422, "invalid_request": 422, "invalid_upload": 422,
+          "length_mismatch": 422, "checksum_mismatch": 422, "too_large": 413, "no_space": 507,
+          "io_error": 500}
+
+
+def log(**fields) -> None:
+    print(json.dumps({"service": "storage-gateway", **fields}), file=sys.stderr, flush=True)
+
+
+def path_hash(slug: str, path: str) -> str:
+    return hashlib.sha256(f"{slug}/{path}".encode()).hexdigest()
+
+
+class Refused(Exception):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def member(slug: str, username: str) -> tuple[int, int]:
+    """(uid, gid) of a member of the project, or Refused. Membership is the group's, through NSS;
+    the folder must be the group's too, so a stray folder never becomes reachable."""
+    if not _SLUG.match(slug or "") or not _USER.match(username or ""):
+        raise Refused("invalid_request")
+    try:
+        person = pwd.getpwnam(username)
+        group = grp.getgrnam(GROUP_PREFIX + slug)
+    except KeyError:
+        raise Refused("not_member") from None
+    if username not in group.gr_mem and person.pw_gid != group.gr_gid:
+        raise Refused("not_member")
+    try:
+        folder = os.lstat(PROJECTS / slug)
+    except FileNotFoundError:
+        raise Refused("not_found") from None
+    if folder.st_gid != group.gr_gid or not os.path.isdir(PROJECTS / slug) or os.path.islink(PROJECTS / slug):
+        raise Refused("not_found")
+    return person.pw_uid, person.pw_gid
+
+
+def run(op: str, request: dict, as_person: tuple[str, int, int] | None, body: bytes = b"") -> dict:
+    """Runs one operation in a child: as the person (setpriv), or as root for destroy."""
+    command = [sys.executable, "-I", OPS_SCRIPT]
+    if as_person is not None:
+        username, uid, gid = as_person
+        command = ["setpriv", f"--reuid={uid}", f"--regid={gid}", "--init-groups", "--reset-env",
+                   "--no-new-privs", "--", *command]
+    line = json.dumps({"op": op, **request}).encode() + b"\n"
+    done = subprocess.run(command, input=line + body, capture_output=True, timeout=TIMEOUT, check=False)
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        return {"ok": False, "error": "io_error"}
+
+
+def _hashes(slug: str, request: dict) -> list[str]:
+    paths = [request.get(k) for k in ("path", "dest", "to") if isinstance(request.get(k), str)]
+    paths += [p for p in request.get("paths") or [] if isinstance(p, str)]
+    return [path_hash(slug, p) for p in paths]
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args) -> None:
+        pass
+
+    def address_string(self) -> str:  # Unix sockets have no client address
+        return "unix"
+
+    def _reply(self, status: int, payload: dict) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self) -> None:
+        url = urlsplit(self.path)
+        op = url.path.removeprefix("/v1/")
+        length = int(self.headers.get("Content-Length") or 0)
+        slug = None
+        try:
+            if op == "upload_append":
+                if length > MAX_APPEND:
+                    raise Refused("too_large")
+                query = {k: v[0] for k, v in parse_qs(url.query).items()}
+                request = {"upload_id": query.get("upload_id"), "offset": int(query.get("offset", "-1"))}
+                slug, username, body = query.get("project"), query.get("person"), self.rfile.read(length)
+            else:
+                if length > MAX_JSON:
+                    raise Refused("too_large")
+                request = json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(request, dict):
+                    raise Refused("invalid_request")
+                slug, username, body = request.pop("project", None), request.pop("person", None), b""
+            if op in PERSON_OPS:
+                uid, gid = member(slug, username)
+                reply = run(op, {**request, "root": str(PROJECTS / slug)}, (username, uid, gid), body)
+            elif op == "destroy":
+                if not _SLUG.match(slug or "") or request.get("confirm") != slug:
+                    raise Refused("invalid_request")
+                uid = 0
+                reply = run(op, {"root": str(PROJECTS / slug)}, None)
+            else:
+                raise Refused("not_found")
+        except Refused as refused:
+            log(op=op, project=slug if _SLUG.match(str(slug or "")) else None, outcome=refused.code)
+            return self._reply(STATUS[refused.code], {"ok": False, "error": refused.code})
+        except (ValueError, TypeError):
+            return self._reply(422, {"ok": False, "error": "invalid_request"})
+        code = "ok" if reply.get("ok") else reply.get("error", "io_error")
+        log(op=op, project=slug, uid=uid, outcome=code, bytes=len(body) or reply.get("size") or reply.get("bytes"),
+            paths=_hashes(slug, request))
+        self._reply(STATUS.get(code, 500), reply)
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+def main() -> None:
+    Path(SOCKET_PATH).unlink(missing_ok=True)
+    server = Server(SOCKET_PATH, Handler)
+    # Only the scripts-api's container mounts the socket's folder.
+    os.chmod(SOCKET_PATH, int(os.environ.get("SOCKET_MODE", "0666"), 8))
+    log(event="listening", socket=SOCKET_PATH)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
