@@ -34,6 +34,12 @@ RUN --mount=type=bind,from=common,target=/tmp/ide-common \
 
 COPY --from=notice-extension /src/labextension /opt/ide/share/jupyter/labextensions/exec-session-notice
 
+# Notebooks run in the project's Python (~/.libs), not the server's: its own python3 kernel goes.
+COPY --chmod=0755 project-kernel /opt/ide/libexec/project-kernel
+COPY kernel /opt/ide/share/jupyter/kernels/projeto
+COPY jupyter_server_config.py /usr/local/etc/jupyter/jupyter_server_config.py
+RUN rm -rf /opt/ide/share/jupyter/kernels/python3
+
 # Download commands off in the interface; the server side is closed by exec_guard.
 COPY page_config.json /etc/jupyter/labconfig/page_config.json
 COPY jupyter_lab_config.py /etc/jupyter/jupyter_lab_config.py

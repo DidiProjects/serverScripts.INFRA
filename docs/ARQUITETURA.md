@@ -120,7 +120,7 @@ Em outro servidor que só execute (futuro), sobe só `compute`.
 /srv/exec/                         disco de dados, LUKS
 ├── projects/<slug>/               texto cifrado do gocryptfs (nunca aberto em disco)
 ├── mnt/                           pontos de montagem decifrados, só durante sessão ou operação
-├── prep-logs/<sessão>.log         logs de preparação de pacotes (sem dados)
+├── prep-logs/<projeto>/           status (<sessão>.json) e log (<sessão>.log) da preparação
 ├── slurm-logs/                    logs dos jobs (saída do IDE e do prólogo, sem dados)
 ├── images/                        cache dos .sif
 ├── models/                        modelo da IA, só leitura

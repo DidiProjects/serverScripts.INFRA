@@ -21,11 +21,12 @@ RUN --mount=type=bind,from=common,target=/tmp/ide-common \
 
 # Session notices in RStudio (notice.Rprofile); later comes from the image's CRAN (Posit's
 # binaries for this Ubuntu), named here because Rprofile.site already points R at the sessions'
-# mirror, which does not exist at build time.
+# mirror, which does not exist at build time. Into the image's site library by name: Rprofile.site
+# also puts a project library (~/.libs) first, which at build time would be root's home.
 COPY notice.Rprofile /tmp/notice.Rprofile
-RUN install2.r --error --skipinstalled -r "$CRAN" later \
+RUN install2.r --error --skipinstalled -l /usr/local/lib/R/site-library -r "$CRAN" later \
  && cat /tmp/notice.Rprofile >>"$(R RHOME)/etc/Rprofile.site" \
- && rm /tmp/notice.Rprofile
+ && rm -rf /tmp/notice.Rprofile /root/.libs
 
 # An idle R session is never suspended (the session's end is the scripts-api's decision); file
 # downloads and publishing are off.

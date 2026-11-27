@@ -51,7 +51,7 @@ mesmo `unlock.sh`.
 | 3.3 | `services/git-gateway` (espelho local, pre-receive, GitHub App) | push para repositório não vinculado e push com `.csv` falham; push permitido chega ao GitHub |
 | 3.4 | `egress-proxy` para projetos com internet liberada pelo admin (decisão 12.24) | sessão de projeto sem internet não sai; com internet sai, e cada domínio fica registrado |
 | 3.5 | registros de saída para `/internal/egress/events` (`egress-log`; proxy identifica o job por token) | eventos aparecem na API de teste |
-| 3.6 | job de preparação (`prep.sh`) | lista padrão instalada antes de o IDE abrir |
+| 3.6 | job de preparação (`prep.sh`) e biblioteca do projeto (`~/.libs`) | lista padrão instalada antes de o IDE abrir |
 
 ## Fase 4: arquivos e criptografia
 

@@ -1,0 +1,5 @@
+{
+  "argv": ["/opt/ide/libexec/project-kernel", "-f", "{connection_file}"],
+  "display_name": "Python (projeto)",
+  "language": "python"
+}

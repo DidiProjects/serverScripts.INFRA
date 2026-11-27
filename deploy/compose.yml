@@ -165,6 +165,8 @@ services:
       - sss_pipes:/var/lib/sss/pipes
       - sss_mc:/var/lib/sss/mc:ro
       - ${EXEC_ROOT}/slurm-logs:/var/log/slurm
+      # Package preparations' logs and status, one folder per project (prep.sh), for the API.
+      - ${EXEC_ROOT}/prep-logs:/srv/exec/prep-logs
       # Tokens of the internet jobs, which the egress-proxy checks (session-prolog.sh).
       - egress_tokens:/run/egress-tokens
     networks:

@@ -1,0 +1,8 @@
+#!/bin/sh
+# The "Python (projeto)" kernel: Python from the project's venv (project-venv), so what the
+# notebook installs (%pip) stays in the project. ipykernel comes with the session's preparation;
+# a project without it gets it here, from the internal mirror.
+venv=$(/opt/ide/libexec/project-venv) || exit 1
+"$venv/bin/python" -c 'import ipykernel' 2>/dev/null \
+  || "$venv/bin/pip" install --quiet --disable-pip-version-check ipykernel >&2 || exit 1
+PATH=$venv/bin:$PATH VIRTUAL_ENV=$venv exec "$venv/bin/python" -m ipykernel_launcher "$@"
