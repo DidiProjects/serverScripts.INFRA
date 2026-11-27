@@ -20,7 +20,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(event, {
             "at": "2025-11-26T12:00:00.250+00:00", "job_id": None, "source": "pkg",
             "destination": "pypi.org", "method": "GET", "bytes_out": 310, "bytes_in": 52000,
-            "decision": "allowed", "block_reason": None,
+            "files": None, "commits": None, "decision": "allowed", "block_reason": None,
         })
 
     def test_pkg_publish_is_blocked(self):
@@ -42,6 +42,24 @@ class ParseTest(unittest.TestCase):
     def test_proxy_refused_credentials_name_no_job(self):
         event = egress_log.parse_proxy("1764158400.010 job7 CONNECT example.com 407 200 0 TCP_DENIED")
         self.assertEqual((event["job_id"], event["decision"], event["block_reason"]), (None, "blocked", "auth"))
+
+    def test_git_push(self):
+        event = egress_log.parse_git(json.dumps({
+            "at": "2025-11-26T12:00:00.000+00:00", "job_id": 5, "source": "git",
+            "destination": "github.com/org/app", "method": "push", "bytes_out": 900, "bytes_in": 0,
+            "files": 3, "commits": 2, "decision": "blocked", "block_reason": "data file"}))
+        self.assertEqual((event["source"], event["job_id"], event["files"], event["commits"],
+                          event["decision"], event["block_reason"]), ("git", 5, 3, 2, "blocked", "data file"))
+
+    def test_git_records_outside_the_contract_are_dropped(self):
+        good = {"at": "2025-11-26T12:00:00+00:00", "job_id": 5, "destination": "github.com/org/app",
+                "method": "fetch", "bytes_out": 1, "bytes_in": 2, "files": None, "commits": None,
+                "decision": "allowed", "block_reason": None}
+        self.assertIsNotNone(egress_log.parse_git(json.dumps(good)))
+        for bad in ({"destination": "github.com/org/app/data.csv"}, {"method": "delete"},
+                    {"files": -1}, {"decision": "blocked"}, {"block_reason": "free text"}):
+            self.assertIsNone(egress_log.parse_git(json.dumps({**good, **bad})), bad)
+        self.assertIsNone(egress_log.parse_git("not json"))
 
     def test_garbage_is_ignored(self):
         self.assertIsNone(egress_log.parse_pkg("<190>Nov 26 12:00:00 pkg: GET"))
@@ -116,8 +134,11 @@ class SocketTest(unittest.TestCase):
             sender = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
             sender.sendto(b"<190>Nov 26 12:00:00 pkg: 1764158400.0 GET p3m.dev 200 1 2", f"{directory}/pkg.sock")
             sender.sendto(b"1764158400.0 job9 CONNECT github.com 200 3 4 TCP_TUNNEL\n", f"{directory}/proxy.sock")
+            sender.sendto(json.dumps({"at": "2025-11-26T12:00:00+00:00", "job_id": 9, "destination": "github.com/o/r",
+                                      "method": "fetch", "decision": "allowed", "block_reason": None}).encode(),
+                          f"{directory}/git.sock")
             for _ in range(50):
-                if len(got) == 2:
+                if len(got) == 3:
                     break
                 stop.wait(0.1)
             stop.set()
@@ -125,7 +146,7 @@ class SocketTest(unittest.TestCase):
             sender.close()
             for sock in sockets:
                 sock.close()
-        self.assertEqual(sorted(e["destination"] for e in got), ["github.com", "p3m.dev"])
+        self.assertEqual(sorted(e["destination"] for e in got), ["github.com", "github.com/o/r", "p3m.dev"])
 
 
 if __name__ == "__main__":

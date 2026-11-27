@@ -1,7 +1,7 @@
 """Collects the egress layer's records and posts them to the scripts-api in signed batches.
 
-pkg-proxy (nginx, syslog) and egress-proxy (Squid, through log-forward.pl) send one datagram
-per request to Unix sockets in SOCKET_DIR. Each becomes an event of POST /internal/egress/events:
+pkg-proxy (nginx, syslog), egress-proxy (Squid, through log-forward.pl) and git-gateway send
+one datagram per request to Unix sockets in SOCKET_DIR. Each becomes an event of POST /internal/egress/events:
 domain, method, bytes and decision, never a path. A batch the API does not take stays queued
 and is sent again; the queue is bounded, and what falls off it is counted in the log.
 
@@ -41,7 +41,8 @@ def _at(epoch):
     return datetime.fromtimestamp(float(epoch), timezone.utc).isoformat(timespec="milliseconds")
 
 
-def _event(at, job_id, source, destination, method, bytes_out, bytes_in, blocked_by):
+def _event(at, job_id, source, destination, method, bytes_out, bytes_in, blocked_by,
+           files=None, commits=None):
     return {
         "at": _at(at),
         "job_id": job_id,
@@ -50,6 +51,8 @@ def _event(at, job_id, source, destination, method, bytes_out, bytes_in, blocked
         "method": method,
         "bytes_out": int(bytes_out),
         "bytes_in": int(bytes_in),
+        "files": files,
+        "commits": commits,
         "decision": "blocked" if blocked_by else "allowed",
         "block_reason": blocked_by,
     }
@@ -90,7 +93,42 @@ def parse_proxy(line):
                   bytes_out, bytes_in, blocked)
 
 
-PARSERS = {"pkg.sock": parse_pkg, "proxy.sock": parse_proxy}
+_REPO = re.compile(r"^github\.com/[A-Za-z0-9][A-Za-z0-9._-]{0,99}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
+_GIT_REASONS = {None, "not linked", "read only", "upstream", "data file", "file size", "push size",
+                "rejected"}
+
+
+_INVALID = object()
+
+
+def _count(value):
+    if value is None or (isinstance(value, int) and not isinstance(value, bool) and value >= 0):
+        return value
+    return _INVALID
+
+
+def parse_git(line):
+    """git-gateway: one JSON record per fetch, push or refusal (counts, never file names)."""
+    try:
+        record = json.loads(line)
+        at = datetime.fromisoformat(record["at"]).timestamp()
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not (isinstance(record.get("destination"), str) and _REPO.match(record["destination"])
+            and record.get("method") in ("fetch", "push")
+            and record.get("decision") in ("allowed", "blocked")
+            and record.get("block_reason") in _GIT_REASONS
+            and (record["decision"] == "blocked") == (record["block_reason"] is not None)):
+        return None
+    job_id = record.get("job_id")
+    counts = [_count(record.get(k)) for k in ("bytes_out", "bytes_in", "files", "commits")]
+    if not (job_id is None or isinstance(job_id, int)) or any(c is _INVALID for c in counts):
+        return None
+    return _event(at, job_id, "git", record["destination"], record["method"], counts[0] or 0,
+                  counts[1] or 0, record["block_reason"], files=counts[2], commits=counts[3])
+
+
+PARSERS = {"pkg.sock": parse_pkg, "proxy.sock": parse_proxy, "git.sock": parse_git}
 
 
 def sign(key, body):
