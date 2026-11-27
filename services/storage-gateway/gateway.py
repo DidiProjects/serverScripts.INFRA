@@ -37,8 +37,8 @@ TIMEOUT = 600
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 _USER = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._-]{0,63}$")
-PERSON_OPS = {"list", "mkdir", "rename", "move", "delete", "upload_open", "upload_append", "upload_commit",
-              "upload_abort", "usage"}
+PERSON_OPS = {"list", "mkdir", "rename", "move", "delete", "upload_open", "upload_status", "upload_append",
+              "upload_commit", "upload_abort", "usage"}
 STATUS = {"ok": 200, "not_found": 404, "forbidden": 403, "not_member": 403, "exists": 409,
           "offset_mismatch": 409, "invalid_path": 422, "invalid_request": 422, "invalid_upload": 422,
           "length_mismatch": 422, "checksum_mismatch": 422, "too_large": 413, "no_space": 507,
