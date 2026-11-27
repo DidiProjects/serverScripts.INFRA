@@ -13,7 +13,7 @@ variable "TAG" {
 }
 
 group "default" {
-  targets = ["slurm", "sssd", "jupyterhub", "ide-jupyter", "ide-rstudio", "ide-vscode", "devpi", "egress-log"]
+  targets = ["slurm", "sssd", "jupyterhub", "ide-jupyter", "ide-rstudio", "ide-vscode", "devpi", "egress-log", "git-gateway"]
 }
 
 # Every image installs packages through images/shared/apt.sh (named context "shared"); the IDE
@@ -62,4 +62,11 @@ target "devpi" {
 target "egress-log" {
   context = "images/egress-log"
   tags    = ["${REGISTRY}/serverscripts-egress-log:${TAG}"]
+}
+
+# Own services (services/*) build here too.
+target "git-gateway" {
+  context  = "services/git-gateway"
+  contexts = { shared = "images/shared" }
+  tags     = ["${REGISTRY}/serverscripts-git-gateway:${TAG}"]
 }

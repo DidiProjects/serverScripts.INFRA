@@ -10,6 +10,7 @@ on:
     branches: [develop, main]
     paths:
       - "images/**"
+      - "services/**"
       - "deploy/compose.yml"
       - "deploy/config/**"
       - "tests/queue/**"
@@ -19,6 +20,7 @@ on:
     branches: [develop, main]
     paths:
       - "images/**"
+      - "services/**"
       - "deploy/compose.yml"
       - "deploy/config/**"
       - "tests/queue/**"
@@ -41,7 +43,7 @@ jobs:
     env:
       REGISTRY: ghcr.io/didiprojects
       TAG: ${{ github.sha }}
-      IMAGES: slurm sssd jupyterhub ide-jupyter ide-rstudio ide-vscode devpi egress-log
+      IMAGES: slurm sssd jupyterhub ide-jupyter ide-rstudio ide-vscode devpi egress-log git-gateway
     steps:
       - uses: actions/checkout@v4
 
@@ -66,13 +68,15 @@ jobs:
             *.cache-from=type=gha,scope=images
             *.cache-to=type=gha,scope=images,mode=max
 
-      # Each image may ship a smoke test that runs against the built tag.
+      # Each image (images/*, services/*) may ship a smoke test that runs against the built tag.
       - name: Smoke tests
         run: |
           for name in $IMAGES; do
-            if [ -x "images/$name/smoke.sh" ]; then
-              "images/$name/smoke.sh" "$REGISTRY/serverscripts-$name:$TAG"
-            fi
+            for dir in images services; do
+              if [ -x "$dir/$name/smoke.sh" ]; then
+                "$dir/$name/smoke.sh" "$REGISTRY/serverscripts-$name:$TAG"
+              fi
+            done
           done
 
       # The whole stack on the runner's cgroup v2, like the exec VM.
@@ -85,6 +89,7 @@ jobs:
           IDE_VSCODE_IMAGE: ${{ env.REGISTRY }}/serverscripts-ide-vscode:${{ env.TAG }}
           DEVPI_IMAGE: ${{ env.REGISTRY }}/serverscripts-devpi:${{ env.TAG }}
           EGRESS_LOG_IMAGE: ${{ env.REGISTRY }}/serverscripts-egress-log:${{ env.TAG }}
+          GIT_GATEWAY_IMAGE: ${{ env.REGISTRY }}/serverscripts-git-gateway:${{ env.TAG }}
         run: tests/queue/run.sh "$REGISTRY/serverscripts-slurm:$TAG"
 
       # A fixable critical vulnerability fails the job, so it is never published.
