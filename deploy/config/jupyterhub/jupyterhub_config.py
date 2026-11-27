@@ -147,6 +147,12 @@ if [ ! -d "$project_dir" ]; then
   echo "project folder missing: {{project}}" >&2
   exit 1
 fi
+# An encrypted project (roadmap 4.2) is the plaintext the node's Prolog opened for this job; the
+# ciphertext is never the session's home.
+if [ -f "$project_dir/gocryptfs.conf" ]; then
+  project_dir=/srv/exec/mnt/$SLURM_JOB_ID
+  mountpoint -q "$project_dir" || { echo "project not opened for this job" >&2; exit 1; }
+fi
 # Files made in the session belong to the project group (setgid folder) and stay closed to others.
 umask 0007
 # APPTAINERENV_<name> survives --cleanenv as <name>; an --env-file would be evaluated as shell,

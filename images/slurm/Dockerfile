@@ -54,6 +54,7 @@ RUN groupadd --system --gid 990 slurm && useradd --system --uid 990 --gid slurm 
 RUN --mount=type=bind,from=shared,target=/tmp/shared \
     /tmp/shared/apt.sh ca-certificates curl gettext-base tzdata munge libmunge2 libjwt2 libjson-c5 libhttp-parser2.9 libyaml-0-2 \
       libmariadb3 libdbus-1-3 libhwloc15 libnuma1 liblz4-1 libbpf1 nftables libnss-sss \
+      gocryptfs fuse3 python3 \
  && base="https://github.com/apptainer/apptainer/releases/download/v${APPTAINER_VERSION}" \
  && curl -fsSL -o /tmp/apptainer.deb "$base/apptainer_${APPTAINER_VERSION}_amd64.deb" \
  && curl -fsSL -o /tmp/apptainer-suid.deb "$base/apptainer-suid_${APPTAINER_VERSION}_amd64.deb" \
@@ -81,6 +82,8 @@ COPY --chmod=0755 session-notice.sh /usr/local/libexec/exec/session-notice.sh
 COPY --chmod=0755 session-prolog.sh session-epilog.sh /usr/local/libexec/exec/
 # The job script of a package preparation, submitted by the scripts-api (roadmap 3.6).
 COPY --chmod=0755 prep.sh /usr/local/libexec/exec/prep.sh
+# The Prolog's way to an encrypted project's key (roadmap 4.2).
+COPY --chmod=0700 project-key.py /usr/local/libexec/exec/project-key.py
 # The compute node's network rules for sessions, loaded by entrypoint.sh (roadmap 3.1).
 COPY session-firewall.nft /usr/local/libexec/exec/session-firewall.nft
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

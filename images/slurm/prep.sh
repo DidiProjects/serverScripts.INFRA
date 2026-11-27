@@ -21,6 +21,11 @@ case ${PREP_IDE:-} in jupyter | rstudio | vscode) ;; *) fail "bad PREP_IDE" ;; e
 project_dir=/srv/exec/projects/$PREP_PROJECT
 logs=/srv/exec/prep-logs/$PREP_PROJECT
 [ -d "$project_dir" ] || fail "project folder missing: $PREP_PROJECT"
+# An encrypted project: the plaintext the node's Prolog opened for this job (roadmap 4.2).
+if [ -f "$project_dir/gocryptfs.conf" ]; then
+  project_dir=/srv/exec/mnt/$SLURM_JOB_ID
+  mountpoint -q "$project_dir" || fail "project not opened for this job"
+fi
 [ -d "$logs" ] || fail "preparation log folder missing: $PREP_PROJECT"
 
 # What is installed belongs to the project group (setgid folder), closed to everyone else.

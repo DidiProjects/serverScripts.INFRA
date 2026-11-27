@@ -144,6 +144,13 @@ case "$role" in
     ;;
   slurmd)
     prepare_cgroups
+    # Where the Prolog asks for an encrypted project's key, and what it signs with
+    # (project-key.py); root only. Without either, encrypted projects stay closed.
+    install -d -m 0755 /etc/slurm
+    printf '%s\n' "${SCRIPTS_API_URL:-}" >/etc/slurm/scripts-api.url
+    if [ -f /run/secrets/internal_hmac_key ]; then
+      install -o root -g root -m 0400 /run/secrets/internal_hmac_key /etc/slurm/internal_hmac.key
+    fi
     # Sessions share this network namespace: without the rules, no node (fail closed).
     nft -f /usr/local/libexec/exec/session-firewall.nft || { log "session firewall not loaded"; exit 1; }
     log "session firewall loaded"
