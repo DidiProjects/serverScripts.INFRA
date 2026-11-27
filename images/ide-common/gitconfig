@@ -1,0 +1,10 @@
+# Git in the sessions goes through the git-gateway (roadmap 3.3): GitHub addresses are rewritten to
+# it, and it knows the session by its job's token. Repositories not linked to the project are
+# refused there, and nothing else reaches GitHub.
+[url "http://git-gateway:8082/github.com/"]
+	insteadOf = https://github.com/
+	insteadOf = git@github.com:
+	insteadOf = ssh://git@github.com/
+[credential "http://git-gateway:8082"]
+	helper = /opt/ide/libexec/git-credential-exec
+	useHttpPath = false

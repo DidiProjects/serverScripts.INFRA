@@ -168,7 +168,7 @@ services:
       # Package preparations' logs and status, one folder per project (prep.sh), for the API.
       - ${EXEC_ROOT}/prep-logs:/srv/exec/prep-logs
       # Tokens of the internet jobs, which the egress-proxy checks (session-prolog.sh).
-      - egress_tokens:/run/egress-tokens
+      - session_tokens:/run/session-tokens
     networks:
       compute_net:
         aliases: [exec-node]
@@ -222,16 +222,17 @@ services:
     command: [-f, /etc/squid/egress/squid.conf, -NYC]
     volumes:
       - ./config/egress:/etc/squid/egress:ro
-      # Each internet job's token, written by the node's Prolog (job-auth.pl).
-      - egress_tokens:/run/egress-tokens:ro
+      # Each session's token, written by the node's Prolog (job-auth.pl).
+      - session_tokens:/run/session-tokens:ro
       - egress_log:/run/egress-log:ro
     networks:
       compute_net:
         aliases: [egress-proxy]
       egress_net: {}
 
-  # The egress layer's records to the scripts-api (roadmap 3.5): pkg-proxy and egress-proxy log to
-  # its sockets in the egress_log volume; it posts signed batches. No network but the API's.
+  # The egress layer's records to the scripts-api (roadmap 3.5): pkg-proxy, egress-proxy and
+  # git-gateway log to its sockets in the egress_log volume; it posts signed batches. No network
+  # but the API's.
   egress-log:
     image: ${EGRESS_LOG_IMAGE:?set EGRESS_LOG_IMAGE in deploy/.env}
     profiles: [egress]
@@ -245,6 +246,28 @@ services:
       - egress_log:/run/egress-log
     networks: [control_net]
 
+  # Git for the sessions, only with their project's linked repositories (roadmap 3.3): sessions on
+  # compute_net (8082), the scripts-api on control_net (8083, links and limits), GitHub through
+  # egress_net. Its mirrors hold project code: on the encrypted data disk.
+  git-gateway:
+    image: ${GIT_GATEWAY_IMAGE:?set GIT_GATEWAY_IMAGE in deploy/.env}
+    profiles: [egress]
+    restart: unless-stopped
+    secrets: [git_gateway_token, git_upstream_credential]
+    environment:
+      # github-app (GITHUB_APP_ID, the App's private key as git_upstream_credential) or token.
+      GIT_UPSTREAM_MODE: ${GIT_UPSTREAM_MODE:-github-app}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+    volumes:
+      - ${EXEC_ROOT}/git-gateway:/var/lib/git-gateway
+      - session_tokens:/run/session-tokens:ro
+      - egress_log:/run/egress-log:ro
+    networks:
+      compute_net:
+        aliases: [git-gateway]
+      control_net: {}
+      egress_net: {}
+
 volumes:
   sss_pipes:
   sss_mc:
@@ -252,8 +275,9 @@ volumes:
   pkg_p3m:
   pkg_devpi:
   pkg_verdaccio:
-  # Runtime only, nothing of a project: the egress-proxy's per-job tokens and egress-log's sockets.
-  egress_tokens:
+  # Runtime only, nothing of a project: each session's token (egress-proxy, git-gateway) and
+  # egress-log's sockets.
+  session_tokens:
   egress_log:
 
 secrets:
@@ -270,6 +294,12 @@ secrets:
   # HMAC key of the API's internal routes (job events, the egress layer's records), hex.
   internal_hmac_key:
     file: ${EXEC_ROOT}/secrets/internal_hmac.key
+  # The scripts-api's bearer token for the git-gateway's links and limits.
+  git_gateway_token:
+    file: ${EXEC_ROOT}/secrets/git_gateway.token
+  # The GitHub App's private key (PEM), or the fixed token with GIT_UPSTREAM_MODE=token.
+  git_upstream_credential:
+    file: ${EXEC_ROOT}/secrets/git_upstream.credential
 
 networks:
   control_net:

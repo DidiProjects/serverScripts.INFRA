@@ -161,11 +161,11 @@ fi
 # Internet sessions (partition ide-net) go out through the egress-proxy, which the node's
 # firewall opens to this job only; everything else stays as for any session. The proxy knows the
 # job by the token the node's Prolog left for it, so its records reach the API per session.
-{% if partition == "ide-net" %}proxy_token=$(cat "/run/exec-notice/$SLURM_JOB_ID/proxy-token" 2>/dev/null || true)
+{% if partition == "ide-net" %}proxy_token=$(cat "/run/exec-notice/$SLURM_JOB_ID/token" 2>/dev/null || true)
 for var in HTTP_PROXY HTTPS_PROXY http_proxy https_proxy; do
   export "APPTAINERENV_${var}=http://job$SLURM_JOB_ID:$proxy_token@egress-proxy:3128"
 done
-export APPTAINERENV_NO_PROXY=pacotes,jupyterhub,localhost,127.0.0.1 APPTAINERENV_no_proxy=pacotes,jupyterhub,localhost,127.0.0.1
+export APPTAINERENV_NO_PROXY=pacotes,git-gateway,jupyterhub,localhost,127.0.0.1 APPTAINERENV_no_proxy=pacotes,git-gateway,jupyterhub,localhost,127.0.0.1
 {% endif %}# The project folder is the only host path in the session, as its home.
 apptainer exec --containall --cleanenv --home "$project_dir:/home/{{project}}" \
   "${notice_bind[@]}" /srv/exec/images/ide-{{ide}}.sif {{cmd}}

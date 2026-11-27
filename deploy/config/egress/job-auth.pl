@@ -6,7 +6,7 @@ use strict;
 use warnings;
 
 $| = 1;
-my $dir = '/run/egress-tokens';
+my $dir = '/run/session-tokens';
 
 sub unescape { my $s = shift; $s =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge; return $s; }
 
