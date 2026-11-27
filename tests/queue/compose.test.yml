@@ -17,3 +17,19 @@ services:
       - ../tests/queue/api_stub.py:/stub/api_stub.py:ro
     secrets: [internal_hmac_key]
     networks: [control_net]
+
+  # Stands in for GitHub behind the git-gateway (roadmap 3.3), with the platform's token.
+  fake-github:
+    image: ${GIT_GATEWAY_IMAGE}
+    profiles: [egress]
+    entrypoint: [python3, /stub/git_upstream.py]
+    volumes:
+      - ../tests/queue/git_upstream.py:/stub/git_upstream.py:ro
+    secrets: [git_upstream_credential]
+    networks: [egress_net]
+
+  git-gateway:
+    environment:
+      GIT_UPSTREAM_MODE: token
+      GIT_UPSTREAM_URL: http://fake-github:8000
+    depends_on: [fake-github]
