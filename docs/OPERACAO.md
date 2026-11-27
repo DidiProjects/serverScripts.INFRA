@@ -48,6 +48,11 @@ nas seguintes. Nada é construído no servidor.
    assinatura nunca é formatado.
 4. **Segredos:** criar cada arquivo listado no `ARQUITETURA.md`, seção 6, em
    `/srv/exec/secrets/`. Nenhum é colado em chat, issue ou commit.
+   - **GitHub App do `git-gateway`:** criar um App (permissões de repositório *Contents* leitura e
+     escrita, *Metadata* leitura; sem webhook), instalá-lo nas contas ou organizações cujos
+     repositórios os projetos vão vincular, gerar a chave privada e salvá-la como
+     `git_upstream.credential`; o *App ID* vai em `GITHUB_APP_ID` no `deploy/.env`.
+     `git_gateway.token`: `openssl rand -hex 24`, o mesmo arquivo para a API.
 5. **authentik:** provedor OIDC `serverscripts` (pessoas), provedor de serviços (client
    credentials), provedor LDAP + outpost, grupo `serverscripts:admin`.
 6. **Pangolin:** Resource TCP em `PUBLIC_HOST:PUBLIC_PORT` (do `deploy/.env`), com o site desta VM.
@@ -102,7 +107,7 @@ nas seguintes. Nada é construído no servidor.
 | chave `munge` | parar fila, trocar em todos os `slurm*`, subir | pausar sessões antes |
 | HMAC interno | trocar e reiniciar API, `slurmctld`, gateways | nenhum |
 | token do hub | gerar no hub, trocar na API | nenhum |
-| GitHub App do `git-gateway` | nova chave no GitHub, trocar no OpenBao | nenhum |
+| GitHub App do `git-gateway` | nova chave no GitHub, trocar `git_upstream.credential`, reiniciar `git-gateway` (no OpenBao a partir da fase 4.3) | nenhum |
 | token da Cloudflare | novo token, reiniciar `edge` | nenhum até a renovação do certificado |
 | frase do LUKS | `cryptsetup luksAddKey` + `luksRemoveKey` | nenhum |
 
@@ -114,6 +119,6 @@ nas seguintes. Nada é construído no servidor.
 | "Preparando pacotes" falha para todos | `/srv/exec/prep-logs/<projeto>/<sessão>.log` e `.json`; `pkg-proxy` | proxy/espelho fora ou sem internet |
 | IDE não abre depois de "pronta" | logs do `jupyterhub` e do job (`/srv/exec/slurm-logs`) | porta do IDE não registrada; ver o prólogo |
 | pessoa nova não vê o projeto | `getent group exec-proj-<slug>` dentro do `slurmd` | cache do `sssd` (`sss_cache -G`); grupo no authentik |
-| disco de dados cheio | tela Projetos e retenção; `df -h /srv/exec` | projetos grandes, `pkg-cache`, `git-mirrors` |
+| disco de dados cheio | tela Projetos e retenção; `df -h /srv/exec` | projetos grandes, `pkg-cache`, espelhos do `git-gateway` |
 | alerta de saída | tela Auditoria › Saída | conferir com a pessoa; se for o caso, suspender o domínio |
 | plataforma fora depois de reboot | o disco não foi destravado | seção 2 |

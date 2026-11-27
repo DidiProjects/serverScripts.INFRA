@@ -212,18 +212,37 @@ O que um projeto instala fica nele, para as próximas sessões, nunca na imagem 
   sem sessão: todas chegam a `pacotes` pelo mesmo endereço do nó.
 
 ### `git-gateway` (próprio, `services/git-gateway/`)
-- **Faz:** Git por HTTP inteligente para as sessões, só com os repositórios vinculados ao projeto.
+- **Faz:** Git por HTTP inteligente para as sessões (`http://git-gateway:8082/github.com/<dono>/
+  <repo>.git`, porta liberada no firewall do nó), só com os repositórios vinculados ao projeto.
+  Nas imagens, `/etc/gitconfig` reescreve `https://github.com/` (e `git@github.com:`) para o
+  gateway: a pessoa clona o endereço de sempre.
+- **Que sessão é:** o token por job do `Prolog` (volume `session_tokens`, com o projeto da conta
+  `proj-<slug>`), que o helper de credencial da imagem (`git-credential-exec`) lê de `/run/exec`.
+  O gateway lê os tokens como grupo 13, o mesmo do `egress-proxy`.
 - **Como:**
-  - `fetch`/`clone`: atualiza um espelho local (`/srv/exec/git-mirrors/<projeto>/<repo>`) a partir
-    do GitHub e serve dele; repositórios públicos não vinculados podem ser clonados só para leitura;
-  - `push`: recebe no espelho local; um *pre-receive hook* recusa arquivos com extensão de dados,
-    arquivos acima de 2 MB e envios acima de 10 MB; aprovado, o gateway envia ao GitHub com a
-    credencial da plataforma (GitHub App), que a sessão nunca vê.
-- **Identifica a sessão** pelo IP de origem na `compute_net` e um token por sessão injetado no
-  ambiente do IDE (`GIT_CONFIG` com cabeçalho), conferido com a API.
-- **Registro:** pessoa, repositório, quantidade de commits e de arquivos, bytes, decisão; sem nomes.
-- **API própria** (para a scripts-api): vincular, desvincular, limites.
-- **Testes:** unitários do hook; e2e de saída.
+  - cada pedido atualiza antes o espelho do projeto (`/srv/exec/git-gateway/mirrors/<projeto>/
+    <dono>/<repo>.git`, no disco criptografado) a partir do GitHub, e o `git http-backend` serve
+    dele; vínculo `read` não aceita push;
+  - `push`: o *pre-receive* (`hooks/pre-receive`) olha só o que o push traz e recusa arquivo com
+    extensão de dados, arquivo acima de 2 MB e push acima de 10 MB (padrões; o admin muda pela
+    API); aprovado, envia ao GitHub de dentro do hook (`--atomic`, `--force-with-lease` com o que o
+    espelho viu), e só então o espelho aceita: nada que o GitHub recusou fica no espelho. A pessoa
+    vê o motivo no terminal, com os nomes dos arquivos dela; o registro não tem nomes.
+  - credencial: GitHub App (`GIT_UPSTREAM_MODE=github-app`, `GITHUB_APP_ID`, chave privada no
+    *secret* `git_upstream.credential`): um token de instalação por dono, guardado até perto de
+    vencer; ou um token fixo (`token`, usado nos testes). Vai ao Git só como cabeçalho, por
+    `GIT_CONFIG_*`, nunca em linha de comando ou URL.
+- **Registro:** job, repositório, `fetch`/`push`, bytes, arquivos e commits do push, decisão e
+  motivo (`not linked`, `read only`, `data file`, `file size`, `push size`, `upstream`), pelo
+  `egress-log` (`git.sock`).
+- **API própria** (para a scripts-api, `control_net`, porta 8083, `Authorization: Bearer` com o
+  *secret* `git_gateway.token`): `PUT /v1/links/<projeto>/<dono>/<repo>` (`{"mode": "read" |
+  "read_write"}`; confere antes que a credencial da plataforma alcança o repositório, senão
+  `422`), `GET /v1/links/<projeto>`, `DELETE` (apaga o espelho), `GET`/`PUT /v1/limits`.
+- **Fora, por enquanto:** repositórios públicos não vinculados só para leitura; credencial no
+  OpenBao (fase 4.3).
+- **Testes:** `services/git-gateway/test_gateway.py` (GitHub falso local), rodado na imagem pelo
+  `smoke.sh`; passo 16 do teste da fila.
 
 ### `egress-proxy`
 - **Faz:** internet livre para as sessões de projetos que o admin liberou (decisão 12.24 do
@@ -234,9 +253,10 @@ O que um projeto instala fica nele, para as próximas sessões, nunca na imagem 
   `session-firewall.nft`, com uma regra `socket cgroupv2` por job dessa partição. Outro job da
   mesma pessoa, sem internet, não alcança o proxy. A pessoa não tem como se marcar: só a API
   submete sessões.
-- **Que job é:** o `Prolog` do nó gera um token aleatório por job da `ide-net` e o deixa em
-  `/run/exec-notice/<job>/proxy-token` (o hub monta `http://job<id>:<token>@egress-proxy:3128`)
-  e no volume `egress_tokens`, que o proxy lê. O `job-auth.pl` (helper de autenticação do Squid)
+- **Que job é:** o `Prolog` do nó gera um token aleatório por sessão (partições `ide` e
+  `ide-net`) e o deixa em `/run/exec-notice/<job>/token` (o hub monta
+  `http://job<id>:<token>@egress-proxy:3128`) e no volume `session_tokens`, que o proxy e o
+  `git-gateway` leem. O `job-auth.pl` (helper de autenticação do Squid)
   confere; o `Epilog` apaga. Token errado é recusado (`407`) e registrado sem job. O firewall
   continua sendo quem decide quem alcança o proxy; o token só diz qual job é.
 - **Imagem:** `ubuntu/squid` (Squid 7.2, fixado por *digest*), rodando o `squid-gnutls` direto,
