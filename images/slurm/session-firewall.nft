@@ -8,6 +8,7 @@
 #   Slurm ports there (slurmd listens on every address of the node);
 # - the hub's API (tcp/8081), which the single-user server registers with;
 # - the package mirrors at pacotes:8080 (pkg-proxy, plan decision 12.24);
+# - the git-gateway (tcp/8082), which serves only the project's linked repositories (roadmap 3.3);
 # - the egress-proxy (3128), only from the cgroup of a job in partition ide-net (a project the
 #   admin opened to the internet): chain "internet", rebuilt every 30 s by slurmd's entrypoint.
 # Not slurmctld, not slurmd, not the node's own address (measured: traffic to it leaves through
@@ -31,6 +32,7 @@ table inet exec_sessions {
     ct state established,related accept
     tcp dport 8081 accept
     tcp dport 8080 accept
+    tcp dport 8082 accept
     jump internet
     meta l4proto tcp reject with tcp reset
     reject with icmpx admin-prohibited

@@ -48,7 +48,7 @@ mesmo `unlock.sh`.
 |---|---|---|
 | 3.1 | redes Docker (`internal`) + nftables do `slurmd` por uid + resolvedor das sessões | sessão não alcança `slurmctld` nem a internet direto |
 | 3.2 | `pkg-proxy`: espelhos devpi, verdaccio e cache nginx do CRAN (decisão 12.24) | `install.packages`, `pip install`, `npm install` funcionam; publicar falha |
-| 3.3 | `services/git-gateway` (espelho local, pre-receive, GitHub App) | push para repositório não vinculado e push com `.csv` falham; push permitido chega ao GitHub |
+| 3.3 | `services/git-gateway` (espelho local, pre-receive, GitHub App; token por sessão) | push para repositório não vinculado e push com `.csv` falham; push permitido chega ao GitHub |
 | 3.4 | `egress-proxy` para projetos com internet liberada pelo admin (decisão 12.24) | sessão de projeto sem internet não sai; com internet sai, e cada domínio fica registrado |
 | 3.5 | registros de saída para `/internal/egress/events` (`egress-log`; proxy identifica o job por token) | eventos aparecem na API de teste |
 | 3.6 | job de preparação (`prep.sh`) e biblioteca do projeto (`~/.libs`) | lista padrão instalada antes de o IDE abrir |

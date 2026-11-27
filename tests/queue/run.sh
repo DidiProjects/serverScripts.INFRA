@@ -19,6 +19,7 @@ sssd_image=${SSSD_IMAGE:-}
 hub_image=${JUPYTERHUB_IMAGE:-serverscripts-jupyterhub:dev}
 devpi_image=${DEVPI_IMAGE:-serverscripts-devpi:dev}
 egress_log_image=${EGRESS_LOG_IMAGE:-serverscripts-egress-log:dev}
+git_gateway_image=${GIT_GATEWAY_IMAGE:-serverscripts-git-gateway:dev}
 declare -A ide_images=(
   [jupyter]=${IDE_JUPYTER_IMAGE:-serverscripts-ide-jupyter:dev}
   [rstudio]=${IDE_RSTUDIO_IMAGE:-serverscripts-ide-rstudio:dev}
@@ -60,6 +61,8 @@ head -c 1024 /dev/urandom >"$work/exec/secrets/munge.key"
 head -c 24 /dev/urandom | base64 >"$work/exec/secrets/mariadb.password"
 head -c 32 /dev/urandom >"$work/exec/secrets/jwt_hs256.key"
 head -c 32 /dev/urandom | od -An -tx1 | tr -d "[:space:]" >"$work/exec/secrets/internal_hmac.key"
+head -c 24 /dev/urandom | od -An -tx1 | tr -d "[:space:]" >"$work/exec/secrets/git_gateway.token"
+head -c 24 /dev/urandom | od -An -tx1 | tr -d "[:space:]" >"$work/exec/secrets/git_upstream.credential"
 printf test-admin >"$work/exec/secrets/ldap_bind.password"
 hub_token=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' 
 ')
@@ -74,6 +77,7 @@ EXEC_ROOT=$work/exec
 SLURM_IMAGE=$image
 DEVPI_IMAGE=$devpi_image
 EGRESS_LOG_IMAGE=$egress_log_image
+GIT_GATEWAY_IMAGE=$git_gateway_image
 SCRIPTS_API_EVENTS_URL=http://scripts-api:8000/internal/slurm/events
 EGRESS_EVENTS_URL=http://scripts-api:8000/internal/egress/events
 SSSD_IMAGE=$sssd_image
@@ -681,7 +685,7 @@ compose exec -T slurmctld scancel "$plain_job"
 stop_session
 tokens=""
 for _ in $(seq 1 15); do
-  tokens=$(compose exec -T slurmd ls -A /run/egress-tokens)
+  tokens=$(compose exec -T slurmd ls -A /run/session-tokens)
   [ -z "$tokens" ] && break
   sleep 1
 done
@@ -723,5 +727,44 @@ inside=$(compose exec -T slurmd runuser -u ana -- sh -c 'cd /tmp && apptainer ex
 grep -q '^/home/teste/.libs/python/.*/six.py$' <<<"$inside" && grep -q '^/home/teste/.libs/r/' <<<"$inside" \
   || fail "the session does not find the prepared packages: $inside"
 echo "ok: the preparation installs the list into the project's library, closed to others; the session finds it"
+
+# 16. Git (roadmap 3.3): the scripts-api links a repository to the project at the git-gateway;
+# from inside a session, as ana, GitHub addresses go to the gateway with the session's token: the
+# linked repository clones and takes a push, which reaches the upstream; a data file is refused
+# and never reaches it; a repository not linked is not served. The records reach the API.
+link_code=$(compose exec -T git-gateway python3 - <<'PY'
+import urllib.error, urllib.request
+token = open("/run/secrets/git_gateway_token").read().strip()
+request = urllib.request.Request("http://127.0.0.1:8083/v1/links/teste/org/app", data=b'{"mode": "read_write"}',
+                                 method="PUT", headers={"Authorization": f"Bearer {token}"})
+try:
+    print(urllib.request.urlopen(request, timeout=60).status)
+except urllib.error.HTTPError as error:
+    print(error.code, error.read().decode())
+PY
+)
+[ "$link_code" = 200 ] || fail "the git-gateway did not link org/app: $link_code"
+hub POST /users/ana/servers/teste '{"ide": "vscode", "cpus": 1, "hours": 1, "qos": "normal", "account": "proj-teste"}' >/dev/null
+wait_ready vscode
+git_job=$(compose exec -T slurmctld squeue -h -u ana -n sess-ana -o %i)
+inside=$(compose exec -T slurmd runuser -u ana -- sh -c "umask 0007; apptainer exec --containall --cleanenv \
+  --home /srv/exec/projects/teste:/home/teste --bind /run/exec-notice/$git_job:/run/exec:ro \
+  /srv/exec/images/ide-vscode.sif sh -s" <"$here/inside_git.sh" 2>&1 || true)
+[ "$(tail -1 <<<"$inside")" = git ] || { compose logs --tail 30 git-gateway >&2; fail "git inside the session: $inside"; }
+[ "$(compose exec -T fake-github git -C /srv/upstream/org/app.git log -1 --format=%s main)" = analysis ] \
+  || fail "the push did not reach the upstream, or the data file did"
+records=""
+for _ in $(seq 1 20); do
+  records=$(egress_events)
+  grep -q '"source":"git",[^}]*"block_reason":"not linked"' <<<"$records" && break
+  sleep 1
+done
+grep -q "^event ok .*\"job_id\":$git_job,\"source\":\"git\",\"destination\":\"github.com/org/app\",\"method\":\"push\",[^}]*\"files\":1,\"commits\":1,\"decision\":\"allowed\"" <<<"$records" \
+  || fail "no signed record of the allowed push with its job: $records"
+grep -q '"source":"git","destination":"github.com/org/app","method":"push",[^}]*"decision":"blocked","block_reason":"data file"' <<<"$records" \
+  || fail "the refused push was not recorded: $records"
+! grep -q -e analysis.py -e vendas <<<"$records" || fail "a git record carries a file name: $records"
+stop_session
+echo "ok: a session pushes to its project's linked repository through the git-gateway; data files and other repositories are refused"
 
 echo "queue: all checks passed"

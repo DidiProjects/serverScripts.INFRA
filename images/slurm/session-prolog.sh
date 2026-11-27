@@ -4,25 +4,31 @@
 # the job's group only; written by slurmd's entrypoint as root. Never fails: a failing Prolog
 # drains the node, and a session without notices still runs.
 #
-# For an internet job (partition ide-net) also its egress-proxy token (roadmap 3.5): one copy in
-# that folder, for the session's proxy address, one in /run/egress-tokens, the volume the
-# egress-proxy checks it against. There it is readable by Squid's helpers only (group proxy, 13,
-# of the egress-proxy image).
+# For a session (partitions ide and ide-net) also its token, with which it names its job to the
+# egress layer (roadmaps 3.3, 3.5): the egress-proxy and the git-gateway. One copy in that
+# folder (files "token" and "job"), for the session; one in /run/session-tokens/<job>, the volume
+# those services check it against, with the job's project and person, readable by group 13 only
+# (proxy in the egress-proxy image; the git-gateway joins it). The Epilog removes both.
 PATH=/usr/bin:/bin
 [[ ${SLURM_JOB_ID:-} =~ ^[0-9]+$ ]] && [[ ${SLURM_JOB_GID:-} =~ ^[0-9]+$ ]] || exit 0
 dir=/run/exec-notice/$SLURM_JOB_ID
 install -d -m 0755 /run/exec-notice
 install -d -m 0750 -o root -g "$SLURM_JOB_GID" "$dir" && install -m 0644 /dev/null "$dir/notice"
-if [ "${SLURM_JOB_PARTITION:-}" = ide-net ] && [ -d /run/egress-tokens ]; then
-  # printf is a builtin: the token never shows in a process list sessions could read.
-  token=$(od -An -tx1 -N24 /dev/urandom | tr -d '[:space:]')
-  chown root:13 /run/egress-tokens && chmod 0750 /run/egress-tokens
-  (
-    umask 0337
-    printf '%s\n' "$token" >"/run/egress-tokens/.$SLURM_JOB_ID"
-    printf '%s\n' "$token" >"$dir/proxy-token"
-  )
-  chgrp 13 "/run/egress-tokens/.$SLURM_JOB_ID" && mv -f "/run/egress-tokens/.$SLURM_JOB_ID" "/run/egress-tokens/$SLURM_JOB_ID"
-  chgrp "$SLURM_JOB_GID" "$dir/proxy-token"
-fi
+case ${SLURM_JOB_PARTITION:-} in ide | ide-net) ;; *) exit 0 ;; esac
+tokens=/run/session-tokens
+[ -d "$tokens" ] || exit 0
+# The project is the job's account, proj-<slug> (the scripts-api's ensure_account).
+project=${SLURM_JOB_ACCOUNT#proj-}
+[[ ${SLURM_JOB_ACCOUNT:-} == proj-* ]] && [[ $project =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || exit 0
+# printf is a builtin: the token never shows in a process list sessions could read.
+token=$(od -An -tx1 -N24 /dev/urandom | tr -d '[:space:]')
+chown root:13 "$tokens" && chmod 0750 "$tokens"
+(
+  umask 0337
+  printf '%s\n%s\n%s\n' "$token" "$project" "${SLURM_JOB_USER:-}" >"$tokens/.$SLURM_JOB_ID"
+  printf '%s\n' "$token" >"$dir/token"
+  printf '%s\n' "$SLURM_JOB_ID" >"$dir/job"
+)
+chgrp 13 "$tokens/.$SLURM_JOB_ID" && mv -f "$tokens/.$SLURM_JOB_ID" "$tokens/$SLURM_JOB_ID"
+chgrp "$SLURM_JOB_GID" "$dir/token" "$dir/job"
 exit 0

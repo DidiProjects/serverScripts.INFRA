@@ -63,7 +63,7 @@ Cada rede é uma rede Docker própria. Um container só entra nas redes de que p
 |---|---|---|
 | `edge_net` (interna) | `edge-tunnel`, `edge` | o túnel do Pangolin só enxerga o Caddy |
 | `front_net` (interna) | `edge`, `scripts-api`, `jupyterhub` | o Caddy só alcança a API e o hub |
-| `control_net` (interna) | `scripts-api`, `scripts-worker`, `scripts-db`, `openbao`, `slurmctld`, `slurmrestd`, `slurmdbd`, `mariadb`, `ldap-outpost`, `storage-gateway`, `jupyterhub`, `egress-log` | serviços de controle entre si |
+| `control_net` (interna) | `scripts-api`, `scripts-worker`, `scripts-db`, `openbao`, `slurmctld`, `slurmrestd`, `slurmdbd`, `mariadb`, `ldap-outpost`, `storage-gateway`, `jupyterhub`, `egress-log`, `git-gateway` | serviços de controle entre si |
 | `compute_net` (interna) | `slurmd`, `slurmctld`, `jupyterhub`, `pkg-proxy`, `git-gateway`, `egress-proxy` | o nó de execução fala com o controlador, o hub alcança os IDEs, as sessões alcançam a camada de saída |
 | `egress_net` (com saída) | `pkg-proxy`, `git-gateway`, `egress-proxy`, `ldap-outpost`, `edge-tunnel`, `edge` (DNS-01) | os únicos containers com rota para a internet |
 
@@ -79,7 +79,7 @@ antes do `slurmd`; sem as regras, o nó não sobe), filtrando pelo **uid de quem
 | Origem | Destino permitido |
 |---|---|
 | uids de sistema (`slurmd`, root, `munge`) | tudo (`slurmctld`, API do hub) |
-| uids de pessoas e de serviço (≥ 10000) | loopback (kernels do próprio IDE, resolvedor do Docker), exceto as portas do Slurm; API do hub (`8081`, registro do servidor do IDE); `pkg-proxy` (`pacotes:8080`); `egress-proxy` (`3128`) só do cgroup de um job da partição `ide-net` (projeto com internet); depois, `git-gateway` |
+| uids de pessoas e de serviço (≥ 10000) | loopback (kernels do próprio IDE, resolvedor do Docker), exceto as portas do Slurm; API do hub (`8081`, registro do servidor do IDE); `pkg-proxy` (`pacotes:8080`); `git-gateway` (`8082`); `egress-proxy` (`3128`) só do cgroup de um job da partição `ide-net` (projeto com internet) |
 | qualquer outro destino | recusado na hora (TCP reset) |
 
 O IP do próprio nó também fica fechado: medido no PR 3.1, o tráfego para ele sai pela interface
@@ -127,7 +127,7 @@ Em outro servidor que só execute (futuro), sobe só `compute`.
 ├── llm/<lote>/                    entradas e respostas dos lotes de IA
 ├── db/postgres/, db/mariadb/      bancos
 ├── openbao/                       armazenamento do OpenBao
-├── git-mirrors/<projeto>/         espelhos locais do git-gateway
+├── git-gateway/                   vínculos, limites e espelhos (mirrors/<projeto>/) do git-gateway
 └── pkg-cache/                     cache de pacotes
 ```
 
@@ -148,7 +148,7 @@ dados) sobre o diretório cifrado.
   containers como *Docker secrets* (`/run/secrets/<nome>`).
 - Lista: chave do JWT do Slurm, chave `munge`, senha do MariaDB, senhas do Postgres, chave HMAC
   interna (`internal_hmac.key`, 32 bytes em hexadecimal: `openssl rand -hex 32`), token da API
-  do JupyterHub, credenciais do OpenBao (AppRole), token de leitura do authentik, credencial do `git-gateway` (GitHub App), token da Cloudflare (DNS-01), segredo do
+  do JupyterHub, credenciais do OpenBao (AppRole), token de leitura do authentik, token da API do `git-gateway` (`git_gateway.token`), credencial do `git-gateway` (`git_upstream.credential`: chave privada do GitHub App), token da Cloudflare (DNS-01), segredo do
   site do Pangolin, credenciais do SMTP, chave do restic.
 - `deploy/.env` só tem valores não secretos (domínios, versões, tamanhos).
 - Rotação documentada em [`OPERACAO.md`](OPERACAO.md).

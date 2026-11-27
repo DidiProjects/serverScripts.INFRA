@@ -13,6 +13,9 @@ cat "$here/notice.bashrc" "$here/libs.bashrc" >>/etc/bash.bashrc
 # session's list there before it opens (roadmap 3.6).
 install -D -m 755 "$here/project-venv" /opt/ide/libexec/project-venv
 install -D -m 644 "$here/exec_prep.py" /opt/ide/libexec/exec_prep.py
+# Git through the git-gateway (roadmap 3.3), with the session's job token.
+install -D -m 755 "$here/git-credential-exec" /opt/ide/libexec/git-credential-exec
+install -m 644 "$here/gitconfig" /etc/gitconfig
 # jupyter_core "migrates" an old IPython config by writing JUPYTER_CONFIG_DIR/migrated whenever
 # the home has a ~/.ipython, which JupyterLab's kernels create in the project: the next session
 # in that project then crashed on the read-only /etc/jupyter (CI, 2026-11-26). The marker
