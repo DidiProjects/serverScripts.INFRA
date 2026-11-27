@@ -82,6 +82,7 @@ GIT_GATEWAY_IMAGE=$git_gateway_image
 STORAGE_GATEWAY_IMAGE=$storage_gateway_image
 SCRIPTS_API_EVENTS_URL=http://scripts-api:8000/internal/slurm/events
 EGRESS_EVENTS_URL=http://scripts-api:8000/internal/egress/events
+SCRIPTS_API_URL=http://scripts-api:8000
 SSSD_IMAGE=$sssd_image
 JUPYTERHUB_IMAGE=$hub_image
 HUB_AUTHENTICATOR=null
