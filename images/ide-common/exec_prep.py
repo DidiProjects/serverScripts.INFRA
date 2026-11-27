@@ -136,7 +136,19 @@ def main(status_path):
             status.installed()
         else:
             status.failed(runtime, name, "installer failed")
+    close_to_others(LIBS)
     print("prep:", status.finish(), flush=True)
+
+
+def close_to_others(root):
+    """R installs a binary package with the modes in its archive, whatever the umask (CI,
+    2026-11-27: jsonlite came out 755): the project's library is closed to others here."""
+    for folder, dirs, files in os.walk(root):
+        for name in [folder, *(os.path.join(folder, f) for f in files)]:
+            if not os.path.islink(name):
+                mode = os.lstat(name).st_mode
+                if mode & 0o007:
+                    os.chmod(name, mode & ~0o007 & 0o7777)
 
 
 if __name__ == "__main__":
