@@ -53,6 +53,20 @@ services:
       mariadb:
         condition: service_healthy
 
+  # The projects' gocryptfs keys (roadmap 4.3), for the scripts-api alone (AppRole). Starts sealed:
+  # infra/unlock.sh unseals it after every boot; infra/openbao-setup.sh initializes it once.
+  openbao:
+    image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
+    profiles: [control]
+    restart: unless-stopped
+    command: [server, -config=/etc/openbao/openbao.hcl]
+    # mlock keeps keys out of swap.
+    cap_add: [IPC_LOCK]
+    volumes:
+      - ./config/openbao:/etc/openbao:ro
+      - ${EXEC_ROOT}/openbao:/openbao/file
+    networks: [control_net]
+
   # The scripts-api's only way to project files (roadmap 4.1): each operation as the person
   # (setpriv), over a Unix socket in the storage_gw volume that only the scripts-api also mounts.
   # No network. Root by exception, with only what setpriv and closing a project need.

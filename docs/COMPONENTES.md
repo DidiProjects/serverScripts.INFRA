@@ -44,12 +44,18 @@ Legenda de privilégios: **nenhum** = usuário não root, sistema de arquivos so
 - **Volumes:** `/srv/exec/db/postgres`. **Backup:** `pg_dump` antes do restic.
 
 ### `openbao`
-- **Imagem:** `openbao/openbao` oficial.
-- **Faz:** guarda as chaves gocryptfs dos projetos (`kv/projects/<slug>`), credenciais de
-  callbacks e do `git-gateway`.
-- **Config:** armazenamento em arquivo (`/srv/exec/openbao`), *unseal* depois de reboot feito pelo
-  `unlock.sh`, com a chave no disco cifrado (plano, decisão 12.19).
-  Política AppRole da API: só `kv/projects/*` e `kv/clients/*`.
+- **Imagem:** `openbao/openbao:2.7.3` oficial (fixada por *digest*), só na `control_net`.
+- **Faz:** guarda as chaves gocryptfs dos projetos (KV v2 em `exec-keys/projects/<slug>`), lidas e
+  escritas só pela scripts-api (decisão de 2026-11-27).
+- **Config (`deploy/config/openbao/`):** armazenamento integrado (raft, um nó; o OpenBao 2 não tem
+  mais o backend em arquivo) em `/srv/exec/openbao`, no disco cifrado. Política `scripts-api.hcl`:
+  criar, ler e destruir chaves de projeto; nunca listar.
+- **Inicialização (uma vez):** `infra/openbao-setup.sh` inicializa, habilita o KV e o AppRole,
+  grava o *secret id* em `secrets/openbao_secret_id`, mostra o *role id* para o `.env` e a chave
+  de *unseal* para o gerenciador de senhas (nunca gravada no servidor), e revoga o token root.
+- **Depois de cada boot:** o `unlock.sh` pede a chave de *unseal*. O `bao` só aceita a chave por
+  terminal ou argumento: um shell dentro do container a lê do stdin e a passa ali, onde nenhum job
+  ou sessão enxerga.
 
 ### `storage-gateway` (próprio, `services/storage-gateway/`)
 - **Linguagem:** Python (biblioteca padrão), HTTP sobre socket unix (`/run/storage-gateway/gw.sock`,

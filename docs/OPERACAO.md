@@ -66,6 +66,8 @@ nas seguintes. Nada é construído no servidor.
 8. **Subir:** na VM, `cp ~/exec-infra/deploy/.env.example ~/exec-infra/deploy/.env`, ajustar
    endereço, tamanhos e versões das imagens, e `sudo ~/exec-infra/infra/unlock.sh`, que sobe os
    perfis de `COMPOSE_PROFILES`.
+   - Na primeira vez, `sudo ~/exec-infra/infra/openbao-setup.sh`: guardar a chave de *unseal* que
+     ele mostra no gerenciador de senhas e pôr `OPENBAO_ROLE_ID` no `deploy/.env`.
 9. **Conferir:** `docker compose ps` sem `unhealthy`; `tests/e2e/smoke.sh` contra o próprio
    servidor (abre e encerra uma sessão de teste).
 
@@ -73,7 +75,7 @@ nas seguintes. Nada é construído no servidor.
 
 1. Do servidor, `ssh ops@<ip>` (ou pelo Tailscale, depois de `sudo tailscale up` na VM), e
    `sudo ~/exec-infra/infra/unlock.sh`: pede a frase, monta `/srv/exec`, sobe o Docker e os
-   perfis de `COMPOSE_PROFILES` (o *unseal* do OpenBao entra junto, no PR 4.3).
+   perfis de `COMPOSE_PROFILES`, e pede a chave de *unseal* do OpenBao.
    Antes disso, `/srv/exec` aparece vazio e `systemctl is-active docker` diz `inactive`: é o
    esperado.
 2. Sessões que estavam abertas foram encerradas pelo reboot; a API as marca como `failed` e avisa as
