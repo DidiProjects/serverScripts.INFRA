@@ -20,9 +20,12 @@ import json
 import os
 import pwd
 import re
+import contextlib
+import shutil
 import socketserver
 import subprocess
 import sys
+import tempfile
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -30,6 +33,10 @@ from urllib.parse import parse_qs, urlsplit
 PROJECTS = Path(os.environ.get("PROJECTS_ROOT", "/srv/exec/projects"))
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/run/storage-gateway/gw.sock")
 OPS_SCRIPT = str(Path(__file__).with_name("ops.py"))
+# Where encrypted projects are opened for one operation: the gateway's own tmpfs, never the
+# socket's volume, which the scripts-api mounts too.
+MOUNTS = Path(os.environ.get("MOUNT_ROOT", "/run/gw-mnt"))
+CONF = "gocryptfs.conf"
 GROUP_PREFIX = "exec-proj-"
 MAX_JSON = 1024 * 1024
 MAX_APPEND = 64 * 1024 * 1024
@@ -42,7 +49,9 @@ PERSON_OPS = {"list", "mkdir", "rename", "move", "delete", "upload_open", "uploa
 STATUS = {"ok": 200, "not_found": 404, "forbidden": 403, "not_member": 403, "exists": 409,
           "offset_mismatch": 409, "invalid_path": 422, "invalid_request": 422, "invalid_upload": 422,
           "length_mismatch": 422, "checksum_mismatch": 422, "too_large": 413, "no_space": 507,
-          "io_error": 500}
+          "bad_key": 403, "key_required": 422, "io_error": 500}
+# Operations that never need the plaintext: sizes and removal work on the ciphertext.
+CIPHERTEXT_OPS = {"usage"}
 
 
 def log(**fields) -> None:
@@ -78,6 +87,73 @@ def member(slug: str, username: str) -> tuple[int, int]:
     if folder.st_gid != group.gr_gid or not os.path.isdir(PROJECTS / slug) or os.path.islink(PROJECTS / slug):
         raise Refused("not_found")
     return person.pw_uid, person.pw_gid
+
+
+def encrypted(slug: str) -> bool:
+    return (PROJECTS / slug / CONF).is_file()
+
+
+@contextlib.contextmanager
+def plaintext(slug: str, key: str | None):
+    """The project opened with gocryptfs for one operation (plan, section 5: the key comes with
+    the request from the scripts-api, which fetched it from OpenBao, and only lives in memory).
+    -sharedstorage: a session of the project may have it open at the same time. An unencrypted
+    folder (tests, stacks without OpenBao) is used as it is."""
+    if not encrypted(slug):
+        yield PROJECTS / slug
+        return
+    if not key:
+        raise Refused("key_required")
+    MOUNTS.mkdir(mode=0o711, parents=True, exist_ok=True)
+    point = Path(tempfile.mkdtemp(dir=MOUNTS))
+    point.chmod(0o711)
+    try:
+        opened = subprocess.run(
+            ["gocryptfs", "-q", "-nosyslog", "-allow_other", "-sharedstorage", "-passfile", "/dev/stdin",
+             str(PROJECTS / slug), str(point)],
+            # Not captured: the mount stays as a daemon holding the pipes, and run() would wait on
+            # them until its timeout (measured). The exit code says it all.
+            input=key.encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=False,
+        )
+        if opened.returncode != 0:
+            # 12: wrong password (gocryptfs' exit codes); anything else is the platform's.
+            raise Refused("bad_key" if opened.returncode == 12 else "io_error")
+        try:
+            yield point
+        finally:
+            subprocess.run(["fusermount3", "-u", str(point)], capture_output=True, timeout=60, check=False)
+    finally:
+        with contextlib.suppress(OSError):
+            point.rmdir()
+
+
+def create(slug: str, key: str) -> None:
+    """A new project: the folder of the group exec-proj-<slug>, encrypted with its key, its
+    plaintext root closed to everyone but the group (2770)."""
+    try:
+        gid = grp.getgrnam(GROUP_PREFIX + slug).gr_gid
+    except KeyError:
+        raise Refused("not_member") from None
+    folder = PROJECTS / slug
+    try:
+        folder.mkdir(mode=0o700)
+    except FileExistsError:
+        raise Refused("exists") from None
+    try:
+        os.chown(folder, 0, gid)
+        folder.chmod(0o2770)
+        made = subprocess.run(["gocryptfs", "-init", "-q", "-nosyslog", "-passfile", "/dev/stdin", str(folder)],
+                              input=key.encode(), capture_output=True, timeout=60, check=False)
+        if made.returncode != 0:
+            raise Refused("io_error")
+        for name in os.listdir(folder):
+            os.chown(folder / name, 0, gid)
+        with plaintext(slug, key) as root:
+            os.chown(root, 0, gid)
+            root.chmod(0o2770)
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
 
 
 def run(op: str, request: dict, as_person: tuple[str, int, int] | None, body: bytes = b"") -> dict:
@@ -137,9 +213,22 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(request, dict):
                     raise Refused("invalid_request")
                 slug, username, body = request.pop("project", None), request.pop("person", None), b""
+            # The project's key, for encrypted projects; a header, so it is never in a body that
+            # could be logged or echoed.
+            key = self.headers.get("X-Project-Key")
             if op in PERSON_OPS:
                 uid, gid = member(slug, username)
-                reply = run(op, {**request, "root": str(PROJECTS / slug)}, (username, uid, gid), body)
+                if op in CIPHERTEXT_OPS:
+                    reply = run(op, {**request, "root": str(PROJECTS / slug)}, (username, uid, gid), body)
+                else:
+                    with plaintext(slug, key) as root:
+                        reply = run(op, {**request, "root": str(root)}, (username, uid, gid), body)
+            elif op == "create":
+                if not _SLUG.match(slug or "") or not key:
+                    raise Refused("invalid_request")
+                uid = 0
+                create(slug, key)
+                reply = {"ok": True}
             elif op == "destroy":
                 if not _SLUG.match(slug or "") or request.get("confirm") != slug:
                     raise Refused("invalid_request")
