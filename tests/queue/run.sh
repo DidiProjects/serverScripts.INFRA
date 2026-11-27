@@ -648,6 +648,10 @@ wait_ready jupyter
 net_job=$(compose exec -T slurmctld squeue -h -u ana -n sess-ana -o '%i %P')
 [ "${net_job#* }" = ide-net ] || fail "an internet session ran in partition '${net_job#* }'"
 net_job=${net_job%% *}
+# The API follows a session by batchspawner's job id, which the hub shows only in the server's
+# state (scope admin:server_state).
+state_job=$(hub GET /users/ana | sed 's/^[0-9]* //' | python3 -c 'import json, sys; print(json.load(sys.stdin)["servers"]["teste"]["state"]["job_id"])')
+[ "$state_job" = "$net_job" ] || fail "the hub does not show the API the session's job id ($state_job, job $net_job)"
 plain_job=$(submit --partition=ide --cpus-per-task=1 --wrap 'sleep 300')
 # The proxy address the session itself got, with its job's token.
 proxy=$(compose exec -T slurmd sh -c "tr '\0' '\n' </proc/\$(pgrep -f jupyterhub-singleuser | head -1)/environ" \
