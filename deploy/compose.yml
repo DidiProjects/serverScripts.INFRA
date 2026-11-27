@@ -62,10 +62,15 @@ services:
     restart: unless-stopped
     network_mode: none
     read_only: true
-    tmpfs: [/tmp]
+    # /run/gw-mnt: where encrypted projects are opened for one operation, never in a volume.
+    tmpfs: [/tmp, /run/gw-mnt]
     cap_drop: [ALL]
-    # setpriv to each person; destroy removes files of every member.
-    cap_add: [SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    # setpriv to each person; destroy removes files of every member; create gives a new project
+    # folder to its group (CHOWN); gocryptfs mounts with FUSE (SYS_ADMIN, /dev/fuse, and AppArmor's
+    # default profile, which refuses mounts, off for this container only).
+    cap_add: [SETUID, SETGID, DAC_OVERRIDE, FOWNER, CHOWN, SYS_ADMIN]
+    devices: [/dev/fuse]
+    security_opt: [apparmor:unconfined]
     volumes:
       - ${EXEC_ROOT}/projects:/srv/exec/projects
       - storage_gw:/run/storage-gateway
@@ -178,11 +183,18 @@ services:
     hostname: exec-node
     cgroup: private
     privileged: true
+    # The Prolog asks the scripts-api for encrypted projects' keys, signed (project-key.py).
+    secrets: [munge_key, internal_hmac_key]
+    environment:
+      NODE_CPUS: ${NODE_CPUS:?}
+      NODE_MEMORY_MB: ${NODE_MEMORY_MB:?}
+      SCRIPTS_API_URL: ${SCRIPTS_API_URL:-}
     volumes:
       - ${EXEC_ROOT}/slurm/d-spool:/var/spool/slurmd
       # IDE images (.sif), read-only for the sessions.
       - ${EXEC_ROOT}/images:/srv/exec/images:ro
-      # Project folders; each session sees only its own, as home (gocryptfs mounts come in 4.2).
+      # Project folders, encrypted with gocryptfs (4.2); each session sees only its own,
+      # opened by the Prolog at /srv/exec/mnt/<job>, as home.
       - ${EXEC_ROOT}/projects:/srv/exec/projects
       - sss_pipes:/var/lib/sss/pipes
       - sss_mc:/var/lib/sss/mc:ro
