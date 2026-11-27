@@ -797,4 +797,45 @@ owner=$(compose exec -T slurmd stat -c '%U %G %a' /srv/exec/projects/teste/entra
   || fail "the storage-gateway logged a name"
 echo "ok: the storage-gateway acts as the person from LDAP; a non-member is refused; no names in its log"
 
+# 18. Encrypted projects (roadmap 4.2): the storage-gateway creates "cifra" with its key and ana
+# uploads into it; on disk only ciphertext (no name, no content). A session of the project gets
+# it opened by the node's Prolog with the key the API gives for that job, as its home, and
+# finds the file; when the session ends the plaintext is closed.
+cifra_key=$(python3 -c 'import hashlib, hmac, sys; k = bytes.fromhex(open(sys.argv[1]).read().strip()); print(hmac.new(k, b"project-key:cifra", hashlib.sha256).hexdigest())' "$work/exec/secrets/internal_hmac.key")
+compose exec -T slurmctld sacctmgr -i add account proj-cifra Description=test Organization=exec >/dev/null
+compose exec -T slurmctld sacctmgr -i add user ana Account=proj-cifra >/dev/null
+upload_id=7d444840-9dc0-11d1-b245-5ffdce74fad2
+replies=$(compose exec -T -e PROJECT_KEY="$cifra_key" storage-gateway python3 -I /stub/storage_client.py <<EOF
+["create", {"project": "cifra", "person": "ana"}]
+["mkdir", {"project": "cifra", "person": "ana", "path": "contratos"}]
+["upload_open", {"project": "cifra", "person": "ana", "upload_id": "$upload_id", "dest": "contratos/acordo.txt", "length": 6}]
+["upload_append", {"project": "cifra", "person": "ana", "upload_id": "$upload_id", "offset": 0, "data": "sigilo"}]
+["upload_commit", {"project": "cifra", "person": "ana", "upload_id": "$upload_id"}]
+EOF
+)
+statuses=$(python3 -c 'import json, sys; print(" ".join(str(json.loads(l)[0]) for l in sys.stdin))' <<<"$replies")
+[ "$statuses" = "200 200 200 200 200" ] || fail "encrypted project through the storage-gateway: $replies"
+on_disk=$(compose exec -T slurmd sh -c 'find /srv/exec/projects/cifra; grep -rl sigilo /srv/exec/projects/cifra || true')
+! grep -q -e contratos -e acordo -e sigilo <<<"$on_disk" || fail "the encrypted project shows names or content on disk: $on_disk"
+hub POST /users/ana/servers/cifra '{"ide": "vscode", "cpus": 1, "hours": 1, "qos": "normal", "account": "proj-cifra"}' >/dev/null
+cifra_job=""
+for _ in $(seq 1 60); do
+  cifra_job=$(compose exec -T slurmctld squeue -h -u ana -t RUNNING -o '%i %a' | awk '$2 == "proj-cifra" { print $1 }')
+  [ -n "$cifra_job" ] && compose exec -T slurmd mountpoint -q "/srv/exec/mnt/$cifra_job" && break
+  sleep 2
+done
+[ -n "$cifra_job" ] || fail "the encrypted project's session did not start"
+seen=$(compose exec -T slurmd runuser -u ana -- cat "/srv/exec/mnt/$cifra_job/contratos/acordo.txt" 2>&1 || true)
+[ "$seen" = sigilo ] || { compose logs --tail 20 slurmd >&2; fail "the session's home does not hold the project's file: $seen"; }
+compose logs --no-log-prefix scripts-api 2>/dev/null | grep -q "^key-request ok cifra {\"job_id\": $cifra_job}" \
+  || fail "the Prolog did not ask the API for the key of job $cifra_job"
+hub DELETE /users/ana/servers/cifra >/dev/null
+for _ in $(seq 1 60); do
+  [ -z "$(compose exec -T slurmctld squeue -h -j "$cifra_job" 2>/dev/null)" ] && break
+  sleep 1
+done
+sleep 3
+! compose exec -T slurmd mountpoint -q "/srv/exec/mnt/$cifra_job" || fail "the plaintext outlived the session"
+echo "ok: encrypted projects: only ciphertext on disk; a session opens its project with the key the API gives for its job"
+
 echo "queue: all checks passed"

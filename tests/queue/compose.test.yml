@@ -16,7 +16,11 @@ services:
     volumes:
       - ../tests/queue/api_stub.py:/stub/api_stub.py:ro
     secrets: [internal_hmac_key]
-    networks: [control_net]
+    # compute_net too: the node's Prolog asks it for encrypted projects' keys (roadmap 4.2).
+    networks:
+      control_net: {}
+      compute_net:
+        aliases: [scripts-api]
 
   # Stands in for GitHub behind the git-gateway (roadmap 3.3), with the platform's token.
   fake-github:
