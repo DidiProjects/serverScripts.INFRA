@@ -55,6 +55,12 @@ nas seguintes. Nada é construído no servidor.
      `git_gateway.token`: `openssl rand -hex 24`, o mesmo arquivo para a API.
 5. **authentik:** provedor OIDC `serverscripts` (pessoas), provedor de serviços (client
    credentials), provedor LDAP + outpost, grupo `serverscripts:admin`.
+   - No provedor LDAP, *uidStartNumber* `10000` e *gidStartNumber* `20000`: pessoas ficam acima
+     de 10000, a faixa a que o firewall das sessões se aplica, e a scripts-api calcula os mesmos
+     números (`AUTHENTIK_UID_START_NUMBER`, `AUTHENTIK_GID_START_NUMBER`).
+   - Cada projeto é um grupo `exec-proj-<slug>`, com os atributos opcionais `name` (nome exibido)
+     e `kind` (`individual` ou `team`); a scripts-api o descobre sozinha (`sync_members`).
+   - Token de API **só leitura** para a scripts-api (grupos e membros).
 6. **Pangolin:** Resource TCP em `PUBLIC_HOST:PUBLIC_PORT` (do `deploy/.env`), com o site desta VM.
 7. **Cloudflare:** token restrito à zona, só permissão de DNS.
 8. **Subir:** na VM, `cp ~/exec-infra/deploy/.env.example ~/exec-infra/deploy/.env`, ajustar
