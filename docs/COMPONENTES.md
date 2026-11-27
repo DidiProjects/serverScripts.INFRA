@@ -52,18 +52,37 @@ Legenda de privilégios: **nenhum** = usuário não root, sistema de arquivos so
   Política AppRole da API: só `kv/projects/*` e `kv/clients/*`.
 
 ### `storage-gateway` (próprio, `services/storage-gateway/`)
-- **Linguagem:** Python 3.14, HTTP sobre socket unix (`/run/storage-gateway/gw.sock`).
-- **Operações:** `list`, `mkdir`, `rename`, `move`, `delete`, `upload_open/append/commit/abort`,
-  `usage`, `destroy`. **Não existe** `read`.
-- **Como age como a pessoa:** cada operação roda num processo filho com
-  `setpriv --reuid=<uid> --regid=<gid> --init-groups`, depois de conferir que o uid está no grupo
-  do projeto (via `sssd`).
+- **Linguagem:** Python (biblioteca padrão), HTTP sobre socket unix (`/run/storage-gateway/gw.sock`,
+  volume `storage_gw`, montado só pela `scripts-api`). Sem rede (`network_mode: none`).
+- **Operações** (`POST /v1/<op>`, JSON com `project`, `person` e os campos da operação):
+  `list` (`path`), `mkdir` (`path`), `rename` (`path`, `new_name`, mesma pasta), `move` (`paths`,
+  `to`), `delete` (`paths`), `upload_open` (`upload_id`), `upload_append`
+  (`?project=&person=&upload_id=&offset=`, o corpo são os bytes), `upload_commit` (`upload_id`,
+  `dest`, `length`, `sha256`; nunca sobrescreve), `upload_abort`, `usage`, `destroy`
+  (`confirm` = o slug). **Não existe** `read`. Respostas `{"ok": true, ...}` ou
+  `{"ok": false, "error": "<código>"}`, nunca com caminho.
+- **Como age como a pessoa:** confere por NSS (`sssd`) que a pessoa está no grupo
+  `exec-proj-<slug>` e que a pasta do projeto é desse grupo; então a operação roda num processo
+  filho com `setpriv --reuid --regid --init-groups --no-new-privs` (`ops.py`): o kernel decide o que
+  ela pode tocar, como numa sessão. Só o `destroy` roda como root.
+- **Caminhos:** relativos ao projeto, percorridos componente a componente com `O_NOFOLLOW`: um link
+  simbólico criado numa sessão (`ln -s / x`) nunca é seguido. Recusa absolutos, `..`, `.`,
+  componentes vazios, caracteres de controle, nomes acima de 255 bytes e a pasta interna
+  `.uploads` (onde ficam os envios em andamento, fora da listagem).
+- **Capacidades:** `cap_drop: ALL` e só `SETUID`, `SETGID` (o `setpriv`), `DAC_OVERRIDE` e `FOWNER`
+  (o `destroy`, que apaga arquivos de todos os membros). Sem `CHOWN`: quem cria a pasta do projeto
+  é a plataforma. `/srv/exec/projects` precisa deixar todos atravessarem (`0755`); cada pasta de
+  projeto (`2770 root:exec-proj-<slug>`) decide o resto.
 - **gocryptfs:** monta o projeto em `mnt/gw-<operação>` com a chave recebida da API para aquela
   operação, e desmonta ao terminar (com tempo de vida curto para operações seguidas).
 - **Privilégios (exceção):** precisa de `SETUID`, `SETGID` e `/dev/fuse` com `SYS_ADMIN` para o
   gocryptfs. Sem rede: só o socket unix.
-- **Logs:** operação, projeto, uid, tamanho, `path_hash`; nunca o nome.
-- **Testes:** unitários com usuários de teste; e2e de acesso cruzado.
+- **Logs:** operação, projeto, uid, resultado, tamanho, `sha256("<slug>/<caminho>")`; nunca o nome.
+- **Testes:** `services/storage-gateway/test_gateway.py`, como root na imagem com pessoas e grupos
+  de verdade (`setpriv` e permissões do kernel reais): organizar e enviar como a pessoa, envios
+  com offset e checksum, quem não é membro, caminhos, links simbólicos, a pasta `0700`, nenhuma
+  leitura e logs sem nomes, `destroy`. Passo 17 do teste da fila, com as pessoas do LDAP pelo
+  `sssd`. O gocryptfs entra no 4.2.
 
 ### `ldap-outpost`
 - **Imagem:** outpost LDAP do authentik, apontando para `auth.didilv93.com`.

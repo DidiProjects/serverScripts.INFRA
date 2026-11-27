@@ -63,7 +63,7 @@ Cada rede é uma rede Docker própria. Um container só entra nas redes de que p
 |---|---|---|
 | `edge_net` (interna) | `edge-tunnel`, `edge` | o túnel do Pangolin só enxerga o Caddy |
 | `front_net` (interna) | `edge`, `scripts-api`, `jupyterhub` | o Caddy só alcança a API e o hub |
-| `control_net` (interna) | `scripts-api`, `scripts-worker`, `scripts-db`, `openbao`, `slurmctld`, `slurmrestd`, `slurmdbd`, `mariadb`, `ldap-outpost`, `storage-gateway`, `jupyterhub`, `egress-log`, `git-gateway` | serviços de controle entre si |
+| `control_net` (interna) | `scripts-api`, `scripts-worker`, `scripts-db`, `openbao`, `slurmctld`, `slurmrestd`, `slurmdbd`, `mariadb`, `ldap-outpost`, `jupyterhub`, `egress-log`, `git-gateway` | serviços de controle entre si (o `storage-gateway` não tem rede: só o socket unix, no volume `storage_gw`) |
 | `compute_net` (interna) | `slurmd`, `slurmctld`, `jupyterhub`, `pkg-proxy`, `git-gateway`, `egress-proxy` | o nó de execução fala com o controlador, o hub alcança os IDEs, as sessões alcançam a camada de saída |
 | `egress_net` (com saída) | `pkg-proxy`, `git-gateway`, `egress-proxy`, `ldap-outpost`, `edge-tunnel`, `edge` (DNS-01) | os únicos containers com rota para a internet |
 

@@ -57,7 +57,7 @@ mesmo `unlock.sh`.
 
 | PR | Entrega | Aceite |
 |---|---|---|
-| 4.1 | `services/storage-gateway` (operações, `setpriv`, sem `read`) | testes unitários; `test_cross_access.py` pelo gateway |
+| 4.1 | `services/storage-gateway` (operações, `setpriv`, `O_NOFOLLOW`, sem `read`) | testes unitários; `test_cross_access.py` pelo gateway |
 | 4.2 | gocryptfs: montagem no prólogo e no gateway, `-sharedstorage`, chave pela API | projeto ilegível em disco; sessão e gateway ao mesmo tempo funcionam |
 | 4.3 | `openbao` com AppRole da API | chave criada, entregue e destruída |
 | 4.4 | cotas XFS de projeto | sessão não passa da cota |
