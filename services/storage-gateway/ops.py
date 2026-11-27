@@ -10,6 +10,7 @@ reply on stdout: {"ok": true, ...} or {"ok": false, "error": "<code>"}. Never a 
 never a path in an error: the caller logs codes, and paths may be secret.
 """
 
+import contextlib
 import errno
 import hashlib
 import json
@@ -190,18 +191,69 @@ def _upload_id(req: dict) -> str:
         raise OpError("invalid_upload") from None
 
 
+def _meta_name(upload_id: str) -> str:
+    return f"{upload_id}.meta"
+
+
 def op_upload_open(root: str, req: dict) -> dict:
+    """Starts an upload. With `dest` and `length`, they are kept next to it in the project (the
+    upload's .meta): the scripts-api holds no file names (tus gives the name only at creation),
+    and the destination is checked now, so a taken name fails before any byte is sent."""
     upload_id = _upload_id(req)
+    meta = None
+    if "dest" in req:
+        if not isinstance(req.get("length"), int) or req["length"] < 0:
+            raise OpError("invalid_request")
+        fd, name = parent_and_name(root, req["dest"])
+        try:
+            os.stat(name, dir_fd=fd, follow_symlinks=False)
+            raise OpError("exists")
+        except FileNotFoundError:
+            pass
+        finally:
+            os.close(fd)
+        meta = json.dumps({"dest": req["dest"], "length": req["length"]}).encode()
     fd = _uploads(root, create=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
     try:
-        file = os.open(upload_id, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o660,
-                       dir_fd=fd)
+        file = os.open(upload_id, flags, 0o660, dir_fd=fd)
         os.close(file)
+        if meta is not None:
+            file = os.open(_meta_name(upload_id), flags, 0o660, dir_fd=fd)
+            try:
+                os.write(file, meta)
+            finally:
+                os.close(file)
     except FileExistsError:
         raise OpError("exists") from None
     finally:
         os.close(fd)
     return {"offset": 0}
+
+
+def _meta(uploads: int, upload_id: str) -> dict:
+    try:
+        file = os.open(_meta_name(upload_id), os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=uploads)
+    except FileNotFoundError:
+        return {}
+    try:
+        return json.loads(os.read(file, 65536))
+    finally:
+        os.close(file)
+
+
+def op_upload_status(root: str, req: dict) -> dict:
+    """How much of an upload has arrived (tus HEAD)."""
+    upload_id = _upload_id(req)
+    uploads = _uploads(root, create=False)
+    try:
+        size = os.stat(upload_id, dir_fd=uploads, follow_symlinks=False).st_size
+        length = _meta(uploads, upload_id).get("length")
+    except FileNotFoundError:
+        raise OpError("not_found") from None
+    finally:
+        os.close(uploads)
+    return {"offset": size, "length": length}
 
 
 def op_upload_append(root: str, req: dict, data) -> dict:
@@ -226,10 +278,16 @@ def op_upload_append(root: str, req: dict, data) -> dict:
 
 
 def op_upload_commit(root: str, req: dict) -> dict:
-    """Moves a finished upload to its destination when its size and sha256 match; never over an
-    existing file."""
+    """Moves a finished upload to its destination when its size (and the sha256, when given)
+    match; never over an existing file. Destination and size come from the request or from what
+    upload_open kept. Answers the size and the sha256 it computed."""
     upload_id = _upload_id(req)
     uploads = _uploads(root, create=False)
+    meta = _meta(uploads, upload_id)
+    req = {**meta, **{k: v for k, v in req.items() if k in ("dest", "length", "sha256")}}
+    if "dest" not in req or "length" not in req:
+        os.close(uploads)
+        raise OpError("invalid_request")
     try:
         file = os.open(upload_id, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=uploads)
     except FileNotFoundError:
@@ -246,25 +304,27 @@ def op_upload_commit(root: str, req: dict) -> dict:
     try:
         if size != req["length"]:
             raise OpError("length_mismatch")
-        if digest.hexdigest() != req["sha256"]:
+        if req.get("sha256") is not None and digest.hexdigest() != req["sha256"]:
             raise OpError("checksum_mismatch")
         fd, name = parent_and_name(root, req["dest"])
         try:
             _rename_noreplace(uploads, upload_id, fd, name)
         finally:
             os.close(fd)
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(_meta_name(upload_id), dir_fd=uploads)
     finally:
         os.close(uploads)
-    return {"size": size}
+    return {"size": size, "sha256": digest.hexdigest()}
 
 
 def op_upload_abort(root: str, req: dict) -> dict:
     upload_id = _upload_id(req)
     fd = _uploads(root, create=False)
     try:
-        os.unlink(upload_id, dir_fd=fd)
-    except FileNotFoundError:
-        pass
+        for name in (upload_id, _meta_name(upload_id)):
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(name, dir_fd=fd)
     finally:
         os.close(fd)
     return {}
@@ -304,6 +364,7 @@ OPS = {
     "move": op_move,
     "delete": op_delete,
     "upload_open": op_upload_open,
+    "upload_status": op_upload_status,
     "upload_commit": op_upload_commit,
     "upload_abort": op_upload_abort,
     "usage": op_usage,

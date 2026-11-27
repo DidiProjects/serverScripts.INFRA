@@ -134,6 +134,22 @@ class GatewayTest(unittest.TestCase):
         names = [e["name"] for e in as_("ana", "list", path="")[1]["entries"]]
         self.assertNotIn(".uploads", names)
 
+    def test_02b_the_destination_is_kept_in_the_project_not_by_the_caller(self):
+        upload_id = str(uuid.uuid4())
+        status, reply = as_("ana", "upload_open", upload_id=upload_id, dest="tus.bin", length=6)
+        self.assertEqual(status, 200, reply)
+        self.assertEqual(as_("ana", "upload_open", upload_id=str(uuid.uuid4()), dest="same.txt", length=1)[1]["error"],
+                         "exists")
+        call("upload_append", body=b"abc", query=f"project=painel&person=ana&upload_id={upload_id}&offset=0")
+        self.assertEqual(as_("ana", "upload_status", upload_id=upload_id)[1], {"ok": True, "offset": 3, "length": 6})
+        call("upload_append", body=b"def", query=f"project=painel&person=ana&upload_id={upload_id}&offset=3")
+        status, reply = as_("ana", "upload_commit", upload_id=upload_id)
+        self.assertEqual((status, reply["size"], reply["sha256"]), (200, 6, hashlib.sha256(b"abcdef").hexdigest()))
+        self.assertEqual((ROOT / "projects/painel/tus.bin").read_bytes(), b"abcdef")
+        left = os.listdir(ROOT / "projects/painel/.uploads")
+        self.assertNotIn(upload_id, left)
+        self.assertNotIn(f"{upload_id}.meta", left)
+
     def test_03_outsiders_and_other_projects_are_refused(self):
         self.assertEqual(as_("caio", "list", path="")[0], 403)
         self.assertEqual(call("list", {"project": "outro", "person": "ana", "path": ""})[0], 403)
