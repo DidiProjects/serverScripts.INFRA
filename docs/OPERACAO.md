@@ -63,8 +63,10 @@ nas seguintes. Nada é construído no servidor.
      `openssl rand -hex 24` (hexadecimal: entram na URL do banco como estão). O papel
      `scripts_app` é criado no primeiro start do `scripts-db`; as migrações rodam a cada subida
      (`scripts-migrate`) antes da API e do worker.
-5. **authentik:** provedor OIDC `serverscripts` (pessoas), provedor de serviços (client
-   credentials), provedor LDAP + outpost, grupo `serverscripts:admin`.
+5. **authentik:** as pessoas usam o token do provider `trem` (o mesmo login do trem.FRONT; a
+   scripts-api confere `AUTHENTIK_ISSUER` e `SCRIPTS_AUDIENCE=trem` e decide pelos grupos do token,
+   como a trem.API); provider próprio do JupyterHub (cliente confidencial, entra pelo mesmo login),
+   provedor de serviços (client credentials), provedor LDAP + outpost, grupo `serverscripts:admin`.
    - No provedor LDAP, *uidStartNumber* `10000` e *gidStartNumber* `20000`: pessoas ficam acima
      de 10000, a faixa a que o firewall das sessões se aplica, e a scripts-api calcula os mesmos
      números (`AUTHENTIK_UID_START_NUMBER`, `AUTHENTIK_GID_START_NUMBER`).
