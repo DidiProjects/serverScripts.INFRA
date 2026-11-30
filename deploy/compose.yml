@@ -215,6 +215,9 @@ services:
       - ${EXEC_ROOT}/slurm-logs:/var/log/slurm
       # Package preparations' logs and status, one folder per project (prep.sh), for the API.
       - ${EXEC_ROOT}/prep-logs:/srv/exec/prep-logs
+      # CPU time of the session jobs (session-activity.sh), read-only for the API's inactivity
+      # check; root's, out of the sessions' reach.
+      - ${EXEC_ROOT}/activity:/srv/exec/activity
       # Tokens of the internet jobs, which the egress-proxy checks (session-prolog.sh).
       - session_tokens:/run/session-tokens
     networks:

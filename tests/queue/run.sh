@@ -566,6 +566,13 @@ wait_ready jupyter
 sess=$(compose exec -T slurmctld squeue -h -u ana -n sess-ana -o %i)
 sleep 35
 [ "$(notice)" = "{}" ] || fail "a notice with an hour left: $(notice)"
+# API 5.2: the session loop leaves the job's CPU time for the inactivity check, as root, where the
+# session cannot write.
+activity=$(compose exec -T slurmd cat "/srv/exec/activity/$sess.json" 2>&1 || true)
+grep -Eq '^\{"cpu_seconds": [0-9]+\.[0-9]{6}, "at": [0-9]+\}$' <<<"$activity" || fail "no CPU sample for the session: $activity"
+owner=$(compose exec -T slurmd stat -c %U "/srv/exec/activity/$sess.json")
+[ "$owner" = root ] || fail "the CPU sample belongs to $owner"
+echo "ok: the session's CPU time is sampled for the API"
 # With 20 minutes left, the half-hour notice; Slurm's end time is the only source.
 compose exec -T slurmctld scontrol update jobid="$sess" TimeLimit=00:20:00
 wait_notice end30-

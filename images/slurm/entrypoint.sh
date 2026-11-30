@@ -78,19 +78,21 @@ job_cgroup() {
 }
 
 # Every 30 s, as root, for each job on the node (folders from the node's Prolog, gone with its
-# Epilog): its notice from Slurm's view of it (session-notice.sh), and, for jobs in partition
-# ide-net, the firewall rule that lets their cgroup reach the egress-proxy. The rules are rebuilt
+# Epilog): its notice from Slurm's view of it (session-notice.sh), its CPU time for the API's
+# inactivity check (session-activity.sh; files of jobs gone are removed), and, for jobs in
+# partition ide-net, the firewall rule that lets their cgroup reach the egress-proxy. The rules are rebuilt
 # in one nft transaction; a job that ended in between makes it fail, and the next round retries.
 session_loop() {
-  local dir job cgroup rules error depth level
+  local dir job cgroup rules error depth level file
   while sleep 30; do
     rules="flush chain inet exec_sessions internet"
     for dir in /run/exec-notice/*/; do
       [ -d "$dir" ] || continue
       job=$(basename "$dir")
       /usr/local/libexec/exec/session-notice.sh "$job" "${dir}notice" || true
-      scontrol show job "$job" -o 2>/dev/null | grep -q " Partition=ide-net " || continue
       cgroup=$(job_cgroup "$job") || continue
+      /usr/local/libexec/exec/session-activity.sh "$job" "/sys/fs/cgroup/$cgroup" /srv/exec/activity || true
+      scontrol show job "$job" -o 2>/dev/null | grep -q " Partition=ide-net " || continue
       # nft's level counts from the host's cgroup root, which this container (its own cgroup
       # namespace) cannot see: its depth there is unknown. The job's cgroup id exists at one
       # level only, so one rule per candidate level matches exactly once.
@@ -100,6 +102,11 @@ session_loop() {
       done
     done
     error=$(nft -f - <<<"$rules" 2>&1) || log "internet rules not applied this round: $error"
+    for file in /srv/exec/activity/*.json; do
+      [ -e "$file" ] || continue
+      job=$(basename "$file" .json)
+      [ -d "/run/exec-notice/$job" ] || rm -f "$file"
+    done
   done
 }
 

@@ -78,6 +78,7 @@ COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY --chmod=0755 job-event.sh /usr/local/libexec/exec/job-event.sh
 # Run by each session job in the background: the end-of-session and inactivity notices.
 COPY --chmod=0755 session-notice.sh /usr/local/libexec/exec/session-notice.sh
+COPY --chmod=0755 session-activity.sh /usr/local/libexec/exec/session-activity.sh
 # Prolog / Epilog of the compute node (slurm.conf): each job's notice folder.
 COPY --chmod=0755 session-prolog.sh session-epilog.sh /usr/local/libexec/exec/
 # The job script of a package preparation, submitted by the scripts-api (roadmap 3.6).
