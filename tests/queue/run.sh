@@ -837,10 +837,8 @@ for _ in $(seq 1 60); do
 done
 sleep 3
 if compose exec -T slurmd mountpoint -q "/srv/exec/mnt/$cifra_job"; then
-  # What the Epilog left, and the Epilog's own unmount with its errors shown (it hides them).
-  compose exec -T slurmd sh -c "grep ' /srv/exec/mnt' /proc/self/mountinfo; ps -eo pid,ppid,user,cgroup:60,args | grep [g]ocryptfs; \
-    fusermount3 -u /srv/exec/mnt/$cifra_job; echo \"fusermount3 -u: \$?\"; fusermount3 -uz /srv/exec/mnt/$cifra_job; \
-    echo \"fusermount3 -uz: \$?\"; umount -l /srv/exec/mnt/$cifra_job; echo \"umount -l: \$?\"" >&2 || true
+  # What the Epilog left: the mount and its gocryptfs.
+  compose exec -T slurmd sh -c "grep ' /srv/exec/mnt' /proc/self/mountinfo; ps -eo pid,ppid,args | grep [g]ocryptfs" >&2 || true
   compose logs --tail 30 slurmd >&2
   fail "the plaintext outlived the session"
 fi

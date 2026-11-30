@@ -6,8 +6,10 @@ PATH=/usr/bin:/bin
 [[ ${SLURM_JOB_ID:-} =~ ^[0-9]+$ ]] || exit 0
 mnt=/srv/exec/mnt/$SLURM_JOB_ID
 if [ -d "$mnt" ]; then
-  # Lazy: a process the job left behind must not keep the plaintext open.
-  fusermount3 -u "$mnt" 2>/dev/null || fusermount3 -uz "$mnt" 2>/dev/null
+  # umount, not fusermount3: in slurmd's container fusermount3 is refused even as root
+  # ("Permission denied", measured in the queue test) where umount works. Lazy as a fallback: a
+  # process the job left behind must not keep the plaintext open.
+  umount "$mnt" 2>/dev/null || umount -l "$mnt" 2>/dev/null
   rmdir "$mnt" 2>/dev/null
 fi
 rm -rf "/run/exec-notice/$SLURM_JOB_ID"
