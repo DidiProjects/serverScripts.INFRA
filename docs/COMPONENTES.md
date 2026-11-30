@@ -90,13 +90,28 @@ Legenda de privilégios: **nenhum** = usuário não root, sistema de arquivos so
   trabalham no texto cifrado, sem chave. `create` (como root) cria a pasta do grupo, cifrada com a
   chave, com a raiz em texto claro `2770 root:exec-proj-<slug>`. Sem rede, o gateway não pede a
   chave a ninguém: ela chega com o pedido da API, que é quem fala com o OpenBao.
+- **Cotas (4.4):** `create` recebe `quota_bytes` (obrigatório) e, antes de o gocryptfs escrever
+  qualquer coisa, marca a pasta com o *project id* do XFS igual ao gid do grupo, com herança, e
+  aplica o limite rígido (`quotactl_fd` na própria pasta: sem dispositivo de bloco no container,
+  sem `xfs_quota`). Tudo o que entra no projeto, por envio ou por sessão (o gocryptfs do nó grava
+  na mesma pasta), conta no mesmo limite; a escrita que passa dele falha com `ENOSPC`, que o
+  gateway devolve como `507 no_space`. `quota` (como root; `project` e, opcional, `quota_bytes`)
+  devolve `used` e `limit` como o XFS conta e, com `quota_bytes`, troca o limite antes (o admin
+  mudando a cota); o que já passou de um limite reduzido fica, só as escritas novas falham.
+  `PROJECT_QUOTAS=off` só onde a pasta não é XFS com `prjquota` (pilha do teste da fila): em
+  produção, um projeto sem cota ficaria sem limite, então o `create` falha (`500 io_error`).
+  Sem `CAP_FSETID`, a ordem importa: o XFS apaga o setgid ao receber o *project id*, e o `chmod`
+  do root também, quando a pasta já é de um grupo que não é o dele; por isso `create` marca o
+  projeto, aplica `2770` e só então troca o grupo (o `chown` de diretório mantém o setgid).
 - **Privilégios (exceção):** precisa de `SETUID`, `SETGID` e `/dev/fuse` com `SYS_ADMIN` para o
   gocryptfs. Sem rede: só o socket unix.
 - **Logs:** operação, projeto, uid, resultado, tamanho, `sha256("<slug>/<caminho>")`; nunca o nome.
 - **Testes:** `services/storage-gateway/test_gateway.py`, como root na imagem com pessoas e grupos
-  de verdade (`setpriv` e permissões do kernel reais): organizar e enviar como a pessoa, envios
+  de verdade (`setpriv` e permissões do kernel reais), com as capacidades do Compose e os projetos
+  num XFS com `prjquota` de verdade (o `smoke.sh` monta um arquivo em loop por um container
+  auxiliar privilegiado): organizar e enviar como a pessoa, envios
   com offset e checksum, quem não é membro, caminhos, links simbólicos, a pasta `0700`, nenhuma
-  leitura e logs sem nomes, `destroy`. Passo 17 do teste da fila, com as pessoas do LDAP pelo
+  leitura e logs sem nomes, `destroy`, escrita parando na cota e a troca do limite. Passo 17 do teste da fila, com as pessoas do LDAP pelo
   `sssd`. O gocryptfs entra no 4.2.
 
 ### `ldap-outpost`

@@ -39,6 +39,9 @@ services:
     depends_on: [fake-github]
 
   # The scripts-api's side of the storage-gateway's socket, for step 17.
+  # The runner's disk is not XFS with prjquota: quotas are covered by the gateway's smoke test.
   storage-gateway:
+    environment:
+      PROJECT_QUOTAS: "off"
     volumes:
       - ../tests/queue/storage_client.py:/stub/storage_client.py:ro
