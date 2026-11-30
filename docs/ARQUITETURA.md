@@ -121,6 +121,7 @@ Em outro servidor que só execute (futuro), sobe só `compute`.
 ├── projects/<slug>/               texto cifrado do gocryptfs (nunca aberto em disco)
 ├── mnt/                           pontos de montagem decifrados, só durante sessão ou operação
 ├── prep-logs/<projeto>/           status (<sessão>.json) e log (<sessão>.log) da preparação
+├── activity/<job>.json            tempo de CPU de cada job de sessão (root, a cada 30 s), para a inatividade da API
 ├── slurm-logs/                    logs dos jobs (saída do IDE e do prólogo, sem dados)
 ├── images/                        cache dos .sif
 ├── models/                        modelo da IA, só leitura

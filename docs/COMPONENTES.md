@@ -208,6 +208,9 @@ Todas:
 - com aviso de fim de sessão e de inatividade (decisão 12.23 do plano): o job escreve o aviso em
   `/run/exec/notice` e cada IDE o mostra (extensão no JupyterLab e no VS Code, `Rprofile.site` no
   RStudio, linha em todo terminal);
+- com o tempo de CPU medido de fora: a cada 30 s o `slurmd`, como root, grava o `usage_usec` do
+  cgroup de cada job em `/srv/exec/activity/<job>.json` (`session-activity.sh`), que a
+  `scripts-api` lê só leitura para a inatividade; a sessão não alcança essa pasta;
 - bibliotecas instaladas em `~/.libs/<runtime>` (pasta do projeto), não na imagem.
 
 **Download desligado (roadmap 2.5).** O que cada IDE permite fechar, e o que fica:
