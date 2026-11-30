@@ -82,6 +82,7 @@ GIT_GATEWAY_IMAGE=$git_gateway_image
 STORAGE_GATEWAY_IMAGE=$storage_gateway_image
 SCRIPTS_API_EVENTS_URL=http://scripts-api:8000/internal/slurm/events
 EGRESS_EVENTS_URL=http://scripts-api:8000/internal/egress/events
+SCRIPTS_API_URL=http://scripts-api:8000
 SSSD_IMAGE=$sssd_image
 JUPYTERHUB_IMAGE=$hub_image
 HUB_AUTHENTICATOR=null
@@ -835,7 +836,12 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 sleep 3
-! compose exec -T slurmd mountpoint -q "/srv/exec/mnt/$cifra_job" || fail "the plaintext outlived the session"
+if compose exec -T slurmd mountpoint -q "/srv/exec/mnt/$cifra_job"; then
+  # What the Epilog left: the mount and its gocryptfs.
+  compose exec -T slurmd sh -c "grep ' /srv/exec/mnt' /proc/self/mountinfo; ps -eo pid,ppid,args | grep [g]ocryptfs" >&2 || true
+  compose logs --tail 30 slurmd >&2
+  fail "the plaintext outlived the session"
+fi
 echo "ok: encrypted projects: only ciphertext on disk; a session opens its project with the key the API gives for its job"
 
 echo "queue: all checks passed"
