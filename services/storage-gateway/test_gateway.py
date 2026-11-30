@@ -1,5 +1,6 @@
 """Tests of the storage-gateway, run as root inside its image by smoke.sh: real people and groups
-(useradd), real setpriv, real permissions."""
+(useradd), real setpriv, real permissions, and the projects on a real XFS with prjquota
+(GW_TEST_ROOT, mounted by smoke.sh), as on the VM's data disk."""
 
 import contextlib
 import hashlib
@@ -15,7 +16,10 @@ import unittest
 import uuid
 from pathlib import Path
 
-ROOT = Path(tempfile.mkdtemp(prefix="gw-"))
+if not os.environ.get("GW_TEST_ROOT"):
+    raise SystemExit("GW_TEST_ROOT (an XFS mounted with prjquota) is required: run smoke.sh")
+ROOT = Path(tempfile.mkdtemp(prefix="gw-", dir=os.environ["GW_TEST_ROOT"]))
+os.environ["PROJECT_QUOTAS"] = "on"
 os.environ["PROJECTS_ROOT"] = str(ROOT / "projects")
 os.environ["SOCKET_PATH"] = str(ROOT / "gw.sock")
 os.environ["MOUNT_ROOT"] = str(ROOT / "mnt")
@@ -34,7 +38,9 @@ def setup_accounts():
     sh("groupadd", "-g", "20001", "exec-proj-painel")
     sh("groupadd", "-g", "20002", "exec-proj-outro")
     sh("groupadd", "-g", "20003", "exec-proj-cifra")
+    sh("groupadd", "-g", "20004", "exec-proj-cota")
     sh("usermod", "-aG", "exec-proj-cifra", "ana")
+    sh("usermod", "-aG", "exec-proj-cota", "ana")
     sh("usermod", "-aG", "exec-proj-painel", "ana")
     sh("usermod", "-aG", "exec-proj-painel", "bia")
     sh("usermod", "-aG", "exec-proj-outro", "caio")
@@ -227,8 +233,8 @@ class EncryptedProjectTest(unittest.TestCase):
         def cifra(op, key=KEY, **fields):
             return call(op, {"project": "cifra", "person": "ana", **fields}, key=key)
 
-        self.assertEqual(call("create", {"project": "cifra"}, key=KEY)[0], 200)
-        self.assertEqual(call("create", {"project": "cifra"}, key=KEY)[1]["error"], "exists")
+        self.assertEqual(call("create", {"project": "cifra", "quota_bytes": GIB}, key=KEY)[0], 200)
+        self.assertEqual(call("create", {"project": "cifra", "quota_bytes": GIB}, key=KEY)[1]["error"], "exists")
         folder = ROOT / "projects/cifra"
         self.assertTrue((folder / "gocryptfs.conf").is_file())
         self.assertEqual((folder.stat().st_gid, folder.stat().st_mode & 0o7777), (20003, 0o2770))
@@ -254,6 +260,50 @@ class EncryptedProjectTest(unittest.TestCase):
         self.assertNotIn(str(ROOT / "mnt"), Path("/proc/mounts").read_text())
         self.assertEqual(call("list", {"project": "cifra", "person": "bia", "path": ""}, key=KEY)[0], 403)
         self.assertEqual(call("destroy", {"project": "cifra", "confirm": "cifra"})[0], 200)
+
+
+MIB = 1024 * 1024
+GIB = 1024 * MIB
+
+
+class QuotaTest(unittest.TestCase):
+    """XFS project quotas (roadmap 4.4): what is written through gocryptfs, as in a session or an
+    upload, stops at the project's limit."""
+
+    def upload(self, name, data):
+        upload_id = str(uuid.uuid4())
+        status, reply = call("upload_open", {"project": "cota", "person": "ana", "upload_id": upload_id,
+                                             "dest": name, "length": len(data)}, key=KEY)
+        self.assertEqual(status, 200, reply)
+        status, reply = call("upload_append", body=data, key=KEY,
+                             query=f"project=cota&person=ana&upload_id={upload_id}&offset=0")
+        if status != 200:
+            call("upload_abort", {"project": "cota", "person": "ana", "upload_id": upload_id}, key=KEY)
+            return status, reply
+        return call("upload_commit", {"project": "cota", "person": "ana", "upload_id": upload_id}, key=KEY)
+
+    def test_11_writes_stop_at_the_quota_and_the_admin_can_change_it(self):
+        self.assertEqual(call("create", {"project": "cota"}, key=KEY)[1]["error"], "invalid_request")
+        self.assertEqual(call("create", {"project": "cota", "quota_bytes": -1}, key=KEY)[1]["error"], "invalid_request")
+        self.assertEqual(call("create", {"project": "cota", "quota_bytes": 8 * MIB}, key=KEY)[0], 200)
+        status, reply = call("quota", {"project": "cota"})
+        self.assertEqual((status, reply["limit"]), (200, 8 * MIB), reply)
+        self.assertLess(reply["used"], MIB)
+
+        self.assertEqual(self.upload("primeiro.bin", os.urandom(5 * MIB))[0], 200)
+        status, reply = self.upload("segundo.bin", os.urandom(5 * MIB))
+        self.assertEqual((status, reply["error"]), (507, "no_space"))
+        used = call("quota", {"project": "cota"})[1]["used"]
+        self.assertGreater(used, 5 * MIB)
+        self.assertLessEqual(used, 8 * MIB)
+
+        status, reply = call("quota", {"project": "cota", "quota_bytes": 32 * MIB})
+        self.assertEqual((status, reply["limit"]), (200, 32 * MIB))
+        self.assertEqual(self.upload("segundo.bin", os.urandom(5 * MIB))[0], 200)
+        self.assertEqual(call("quota", {"project": "cota", "quota_bytes": 0})[1]["error"], "invalid_request")
+        self.assertEqual(call("quota", {"project": "nada"})[1]["error"], "not_found")
+        self.assertEqual(call("quota", {"project": "estranho"})[1]["error"], "not_found")
+        self.assertEqual(call("destroy", {"project": "cota", "confirm": "cota"})[0], 200)
 
 
 if __name__ == "__main__":

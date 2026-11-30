@@ -6,6 +6,7 @@ accounts the node has), that the person is in the project's group exec-proj-<slu
 project folder belongs to that group, then runs the operation in a child process reduced to the
 person with setpriv (ops.py): what they may touch is the kernel's decision, as in a session.
 `destroy` (closing a project) is the one operation run as root, and needs the slug twice.
+`create` and `quota` also run as root: the project's XFS quota (roadmap 4.4, quota.py).
 
 There is no read: no operation returns a file's bytes. Logs carry the operation, project, uid,
 size and the sha256 of each path ("<slug>/<path>"), never a name.
@@ -30,6 +31,8 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import quota
+
 PROJECTS = Path(os.environ.get("PROJECTS_ROOT", "/srv/exec/projects"))
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/run/storage-gateway/gw.sock")
 OPS_SCRIPT = str(Path(__file__).with_name("ops.py"))
@@ -41,6 +44,9 @@ GROUP_PREFIX = "exec-proj-"
 MAX_JSON = 1024 * 1024
 MAX_APPEND = 64 * 1024 * 1024
 TIMEOUT = 600
+# Off only where the projects folder is not XFS with prjquota (the queue test stack); in
+# production a project without its quota would silently have no limit, so create refuses instead.
+QUOTAS = os.environ.get("PROJECT_QUOTAS", "on") != "off"
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 _USER = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._-]{0,63}$")
@@ -49,7 +55,7 @@ PERSON_OPS = {"list", "mkdir", "rename", "move", "delete", "upload_open", "uploa
 STATUS = {"ok": 200, "not_found": 404, "forbidden": 403, "not_member": 403, "exists": 409,
           "offset_mismatch": 409, "invalid_path": 422, "invalid_request": 422, "invalid_upload": 422,
           "length_mismatch": 422, "checksum_mismatch": 422, "too_large": 413, "no_space": 507,
-          "bad_key": 403, "key_required": 422, "io_error": 500}
+          "bad_key": 403, "key_required": 422, "quotas_off": 409, "io_error": 500}
 # Operations that never need the plaintext: sizes and removal work on the ciphertext.
 CIPHERTEXT_OPS = {"usage"}
 
@@ -127,9 +133,10 @@ def plaintext(slug: str, key: str | None):
             point.rmdir()
 
 
-def create(slug: str, key: str) -> None:
-    """A new project: the folder of the group exec-proj-<slug>, encrypted with its key, its
-    plaintext root closed to everyone but the group (2770)."""
+def create(slug: str, key: str, limit_bytes: int | None) -> None:
+    """A new project: the folder of the group exec-proj-<slug>, under an XFS project quota whose id
+    is the group's gid, encrypted with its key, its plaintext root closed to everyone but the
+    group (2770). The quota is set before gocryptfs writes anything, so every file inherits it."""
     try:
         gid = grp.getgrnam(GROUP_PREFIX + slug).gr_gid
     except KeyError:
@@ -140,8 +147,16 @@ def create(slug: str, key: str) -> None:
     except FileExistsError:
         raise Refused("exists") from None
     try:
-        # Without CAP_FSETID (Compose), a chmod 2770 by root clears setgid once the folder belongs
-        # to a group root is not in, and a directory's chown keeps it: the mode, then the group.
+        # Order matters without CAP_FSETID (Compose): XFS clears setgid when the project id is set,
+        # and so does a chmod 2770 by root once the folder belongs to a group root is not in; a
+        # chown keeps a directory's setgid. So: project id, then the mode, then the group.
+        if QUOTAS:
+            try:
+                quota.assign(str(folder), gid)
+                quota.set_limit(str(folder), gid, limit_bytes)
+            except OSError as error:
+                log(op="create", project=slug, outcome="io_error", quota_errno=error.errno)
+                raise Refused("io_error") from None
         folder.chmod(0o2770)
         os.chown(folder, 0, gid)
         made = subprocess.run(["gocryptfs", "-init", "-q", "-nosyslog", "-passfile", "/dev/stdin", str(folder)],
@@ -155,6 +170,37 @@ def create(slug: str, key: str) -> None:
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         raise
+
+
+def project_quota(slug: str, limit_bytes: int | None) -> dict:
+    """Used bytes and limit of a project as XFS counts them; with `limit_bytes`, the new limit
+    first (an admin changing the quota). Writes already past a lowered limit stay; new ones fail."""
+    if not QUOTAS:
+        raise Refused("quotas_off")
+    folder = PROJECTS / slug
+    try:
+        info = os.lstat(folder)
+        gid = grp.getgrnam(GROUP_PREFIX + slug).gr_gid
+    except (FileNotFoundError, KeyError):
+        raise Refused("not_found") from None
+    if info.st_gid != gid or not os.path.isdir(folder) or os.path.islink(folder):
+        raise Refused("not_found")
+    try:
+        if limit_bytes is not None:
+            quota.set_limit(str(folder), gid, limit_bytes)
+        return quota.usage(str(folder), gid)
+    except OSError as error:
+        log(op="quota", project=slug, outcome="io_error", quota_errno=error.errno)
+        raise Refused("io_error") from None
+
+
+def _limit(request: dict, required: bool) -> int | None:
+    value = request.get("quota_bytes")
+    if value is None and not required:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise Refused("invalid_request")
+    return value
 
 
 def run(op: str, request: dict, as_person: tuple[str, int, int] | None, body: bytes = b"") -> dict:
@@ -228,8 +274,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not _SLUG.match(slug or "") or not key:
                     raise Refused("invalid_request")
                 uid = 0
-                create(slug, key)
+                create(slug, key, _limit(request, required=QUOTAS))
                 reply = {"ok": True}
+            elif op == "quota":
+                if not _SLUG.match(slug or ""):
+                    raise Refused("invalid_request")
+                uid = 0
+                reply = {"ok": True, **project_quota(slug, _limit(request, required=False))}
             elif op == "destroy":
                 if not _SLUG.match(slug or "") or request.get("confirm") != slug:
                     raise Refused("invalid_request")

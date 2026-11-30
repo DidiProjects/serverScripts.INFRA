@@ -12,7 +12,7 @@ RUN --mount=type=bind,from=shared,target=/tmp/shared \
  && sed -i -E 's/^(passwd|group):.*/\1: files sss/' /etc/nsswitch.conf \
  && install -d -m 0755 /run/storage-gateway
 
-COPY gateway.py ops.py /opt/storage-gateway/
+COPY gateway.py ops.py quota.py /opt/storage-gateway/
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 # Root, by exception: setpriv to each person needs SETUID and SETGID, and gocryptfs (encrypted
 # projects, 4.2) /dev/fuse and SYS_ADMIN (Compose drops the rest).
