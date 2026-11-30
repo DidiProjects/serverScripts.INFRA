@@ -46,8 +46,9 @@ def setup_accounts():
     for slug, gid in (("painel", 20001), ("outro", 20002)):
         folder = projects / slug
         folder.mkdir()
-        os.chown(folder, 0, gid)
+        # Mode before group: without CAP_FSETID (Compose's set) the other order drops setgid.
         os.chmod(folder, 0o2770)
+        os.chown(folder, 0, gid)
     # A folder whose group is not a project's: never reachable, even named like one.
     stray = projects / "estranho"
     stray.mkdir()

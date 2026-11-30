@@ -140,17 +140,18 @@ def create(slug: str, key: str) -> None:
     except FileExistsError:
         raise Refused("exists") from None
     try:
-        os.chown(folder, 0, gid)
+        # Without CAP_FSETID (Compose), a chmod 2770 by root clears setgid once the folder belongs
+        # to a group root is not in, and a directory's chown keeps it: the mode, then the group.
         folder.chmod(0o2770)
+        os.chown(folder, 0, gid)
         made = subprocess.run(["gocryptfs", "-init", "-q", "-nosyslog", "-passfile", "/dev/stdin", str(folder)],
                               input=key.encode(), capture_output=True, timeout=60, check=False)
         if made.returncode != 0:
             raise Refused("io_error")
+        # The plaintext root is this same folder seen through gocryptfs, so it is already 2770 of
+        # the group; changing it through the mount would clear setgid again.
         for name in os.listdir(folder):
             os.chown(folder / name, 0, gid)
-        with plaintext(slug, key) as root:
-            os.chown(root, 0, gid)
-            root.chmod(0o2770)
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         raise
