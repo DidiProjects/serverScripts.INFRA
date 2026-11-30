@@ -64,8 +64,8 @@ Cada rede é uma rede Docker própria. Um container só entra nas redes de que p
 | `edge_net` (interna) | `edge-tunnel`, `edge` | o túnel do Pangolin só enxerga o Caddy |
 | `front_net` (interna) | `edge`, `scripts-api`, `jupyterhub` | o Caddy só alcança a API e o hub |
 | `control_net` (interna) | `scripts-api`, `scripts-worker`, `scripts-db`, `openbao`, `slurmctld`, `slurmrestd`, `slurmdbd`, `mariadb`, `ldap-outpost`, `jupyterhub`, `egress-log`, `git-gateway` | serviços de controle entre si (o `storage-gateway` não tem rede: só o socket unix, no volume `storage_gw`) |
-| `compute_net` (interna) | `slurmd`, `slurmctld`, `jupyterhub`, `pkg-proxy`, `git-gateway`, `egress-proxy` | o nó de execução fala com o controlador, o hub alcança os IDEs, as sessões alcançam a camada de saída |
-| `egress_net` (com saída) | `pkg-proxy`, `git-gateway`, `egress-proxy`, `ldap-outpost`, `edge-tunnel`, `edge` (DNS-01) | os únicos containers com rota para a internet |
+| `compute_net` (interna) | `slurmd`, `slurmctld`, `jupyterhub`, `pkg-proxy`, `git-gateway`, `egress-proxy`, `scripts-api` | o nó de execução fala com o controlador, o hub alcança os IDEs, as sessões alcançam a camada de saída; o prólogo do nó pede à API a chave do projeto (as sessões não alcançam a API: firewall por uid, seção 3.1) |
+| `egress_net` (com saída) | `pkg-proxy`, `git-gateway`, `egress-proxy`, `ldap-outpost`, `edge-tunnel`, `edge` (DNS-01), `scripts-api`, `scripts-worker` | os únicos containers com rota para a internet; a API e o worker falam com o authentik (JWKS, grupos e membros) e o SMTP, que ficam fora da VM |
 
 "Interna" = rede Docker `internal: true`, sem rota para fora.
 
@@ -147,10 +147,13 @@ dados) sobre o diretório cifrado.
 
 - Ficam em `/srv/exec/secrets/` (no disco criptografado), dono `root`, modo `0400`, e entram nos
   containers como *Docker secrets* (`/run/secrets/<nome>`).
-- Lista: chave do JWT do Slurm, chave `munge`, senha do MariaDB, senhas do Postgres, chave HMAC
+- Lista: chave do JWT do Slurm, chave `munge`, senha do MariaDB, senhas do Postgres da
+  `scripts-api` (`scripts_db_owner.password` para as migrações e `scripts_db_app.password` para os
+  processos, em hexadecimal: `openssl rand -hex 24`), chave HMAC
   interna (`internal_hmac.key`, 32 bytes em hexadecimal: `openssl rand -hex 32`), token da API
-  do JupyterHub, credenciais do OpenBao (AppRole), token de leitura do authentik, token da API do `git-gateway` (`git_gateway.token`), credencial do `git-gateway` (`git_upstream.credential`: chave privada do GitHub App), token da Cloudflare (DNS-01), segredo do
-  site do Pangolin, credenciais do SMTP, chave do restic.
+  do JupyterHub, credenciais do OpenBao (AppRole: `openbao_secret_id`), token de leitura do
+  authentik (`authentik_api.token`), token da API do `git-gateway` (`git_gateway.token`), credencial do `git-gateway` (`git_upstream.credential`: chave privada do GitHub App), token da Cloudflare (DNS-01), segredo do
+  site do Pangolin, senha do SMTP (`smtp.password`; vazio se não houver), chave do restic.
 - `deploy/.env` só tem valores não secretos (domínios, versões, tamanhos).
 - Rotação documentada em [`OPERACAO.md`](OPERACAO.md).
 

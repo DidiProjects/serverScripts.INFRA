@@ -53,6 +53,10 @@ nas seguintes. Nada é construído no servidor.
      repositórios os projetos vão vincular, gerar a chave privada e salvá-la como
      `git_upstream.credential`; o *App ID* vai em `GITHUB_APP_ID` no `deploy/.env`.
      `git_gateway.token`: `openssl rand -hex 24`, o mesmo arquivo para a API.
+   - **Banco da `scripts-api`:** `scripts_db_owner.password` e `scripts_db_app.password`, cada um
+     `openssl rand -hex 24` (hexadecimal: entram na URL do banco como estão). O papel
+     `scripts_app` é criado no primeiro start do `scripts-db`; as migrações rodam a cada subida
+     (`scripts-migrate`) antes da API e do worker.
 5. **authentik:** provedor OIDC `serverscripts` (pessoas), provedor de serviços (client
    credentials), provedor LDAP + outpost, grupo `serverscripts:admin`.
    - No provedor LDAP, *uidStartNumber* `10000` e *gidStartNumber* `20000`: pessoas ficam acima
