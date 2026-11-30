@@ -23,6 +23,9 @@ x-scripts: &scripts
   tmpfs: [/tmp]
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
+  # The AI batches' folder (/srv/exec/llm) belongs to scripts-llm's group: the API writes the items
+  # there and reads the answers the job writes.
+  group_add: ["${LLM_GID:?gid of the scripts-llm account}"]
   secrets:
     - scripts_db_app_password
     - jwt_key
@@ -345,6 +348,9 @@ services:
       - ${EXEC_ROOT}/slurm-logs:/var/log/slurm
       # Package preparations' logs and status, one folder per project (prep.sh), for the API.
       - ${EXEC_ROOT}/prep-logs:/srv/exec/prep-logs
+      # AI batches' items and answers (llm-batch.sh), and the model, read-only.
+      - ${EXEC_ROOT}/llm:/srv/exec/llm
+      - ${EXEC_ROOT}/models:/srv/exec/models:ro
       # CPU time of the session jobs (session-activity.sh), read-only for the API's inactivity
       # check; root's, out of the sessions' reach.
       - ${EXEC_ROOT}/activity:/srv/exec/activity
