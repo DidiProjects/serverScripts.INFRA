@@ -127,7 +127,11 @@ def plaintext(slug: str, key: str | None):
         try:
             yield point
         finally:
-            subprocess.run(["fusermount3", "-u", str(point)], capture_output=True, timeout=60, check=False)
+            # umount, not fusermount3: with Compose's capabilities fusermount3 is refused even as
+            # root (as in slurmd's Epilog, measured in the queue test), leaving plaintext mounted.
+            for command in (["umount", str(point)], ["umount", "-l", str(point)]):
+                if subprocess.run(command, capture_output=True, timeout=60, check=False).returncode == 0:
+                    break
     finally:
         with contextlib.suppress(OSError):
             point.rmdir()
