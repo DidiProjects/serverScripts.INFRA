@@ -12,17 +12,22 @@ Legenda de privilégios: **nenhum** = usuário não root, sistema de arquivos so
 
 ### `edge` (Caddy)
 - **Imagem:** `caddy` oficial com o módulo DNS da Cloudflare (build próprio em `images/caddy/`).
-- **Faz:** termina o HTTPS dentro da VM; roteia `/v1/*` para `scripts-api:8000` e `/hub/*`,
-  `/user/*` para o proxy do `jupyterhub:8000`.
+- **Faz:** termina o HTTPS dentro da VM, na porta 8443 (sem root); roteia `/v1/*` para
+  `scripts-api:8000` e `/hub/*`, `/user/*` para o proxy do `jupyterhub:8000`. O resto, inclusive
+  `/internal/*` da API, responde 404.
 - **Config:** `deploy/config/Caddyfile`. Certificado por DNS-01 com token restrito à zona.
-  Cabeçalhos: HSTS, `X-Content-Type-Options`, `Referrer-Policy`. Log de acesso sem caminho
-  completo para `/user/*`.
-- **Privilégios:** nenhum. **Volumes:** dados de certificado (`/srv/exec/caddy`).
-- **Saúde:** `/healthz` próprio. **Testes:** e2e acessa API e hub por ele.
+  Cabeçalhos: HSTS, `X-Content-Type-Options`, `Referrer-Policy`, sem `Server`. Os logs (acesso e
+  erro) guardam de `/user/*` só `/user/<nome>/` e cortam a query de toda URL
+  (`files?path=...`): nenhum nome de arquivo de projeto.
+- **Privilégios:** nenhum (`cap_drop: ALL`, sistema de arquivos só leitura; o binário oficial
+  perde o `cap_net_bind_service`). **Volumes:** dados de certificado (`/srv/exec/caddy`, dono 996).
+- **Saúde:** `/healthz` no site público e em `http://127.0.0.1:8080` (healthcheck do Docker).
+  **Testes:** `images/caddy/smoke.sh` (CA própria do Caddy no lugar do DNS-01); e2e acessa API e
+  hub por ele.
 
 ### `edge-tunnel` (Newt do Pangolin)
-- **Imagem:** `fosrl/pangolin-cli` (fixada por digest).
-- **Faz:** abre o túnel até a VPS e entrega a conexão TCP do Resource ao `edge:443`.
+- **Imagem:** `fosrl/pangolin-cli` (fixada por digest), em modo site.
+- **Faz:** abre o túnel até a VPS e entrega a conexão TCP do Resource ao `edge:8443`.
 - **Rede:** só `edge_net` e `egress_net`. Não alcança nenhum outro serviço.
 - **Segredo:** id e segredo do site do Pangolin.
 

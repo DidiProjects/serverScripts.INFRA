@@ -73,8 +73,13 @@ nas seguintes. Nada é construído no servidor.
    - Cada projeto é um grupo `exec-proj-<slug>`, com os atributos opcionais `name` (nome exibido)
      e `kind` (`individual` ou `team`); a scripts-api o descobre sozinha (`sync_members`).
    - Token de API **só leitura** para a scripts-api (grupos e membros).
-6. **Pangolin:** Resource TCP em `PUBLIC_HOST:PUBLIC_PORT` (do `deploy/.env`), com o site desta VM.
-7. **Cloudflare:** token restrito à zona, só permissão de DNS.
+6. **Pangolin:** um site para esta VM (id em `PANGOLIN_SITE_ID` e o endereço do servidor em
+   `PANGOLIN_ENDPOINT`, no `deploy/.env`; o segredo em `secrets/pangolin_site.secret`) e um
+   Resource **TCP** em `PUBLIC_HOST:PUBLIC_PORT` com alvo `edge:8443`. TCP, não HTTP: o TLS
+   termina no `edge`, dentro da VM, e o Pangolin não vê o tráfego.
+7. **Cloudflare:** registro DNS de `PUBLIC_HOST` apontando para a VPS do Pangolin (sem proxy da
+   Cloudflare) e um token só com *Zone → DNS → Edit* na zona, em
+   `secrets/cloudflare_dns.token`: o `edge` tira o certificado por DNS-01.
 8. **Subir:** na VM, `cp ~/exec-infra/deploy/.env.example ~/exec-infra/deploy/.env`, ajustar
    endereço, tamanhos e versões das imagens, e `sudo ~/exec-infra/infra/unlock.sh`, que sobe os
    perfis de `COMPOSE_PROFILES`.

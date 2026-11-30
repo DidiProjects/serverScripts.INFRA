@@ -104,6 +104,8 @@ if mountpoint -q "$EXEC_ROOT"; then
     install -d -m 0755 "$EXEC_ROOT/$dir"
   done
   install -d -m 0700 "$EXEC_ROOT/secrets"
+  # The edge's certificates and state, owned by its image's user (images/caddy).
+  install -d -o 996 -g 996 -m 0700 "$EXEC_ROOT/caddy" "$EXEC_ROOT/caddy/data" "$EXEC_ROOT/caddy/config"
 else
   step "data disk locked: run infra/unlock.sh, then this script again to create the layout"
 fi

@@ -1,0 +1,92 @@
+# The platform's only public entry (docs/COMPONENTES.md, edge). Pangolin forwards the TCP of
+# PUBLIC_HOST:PUBLIC_PORT to edge:8443; TLS ends here, inside the VM.
+{
+	admin off
+	http_port 8080
+	https_port 8443
+	# Nothing reaches port 80 through the tunnel.
+	auto_https disable_redirects
+	# Its own CA (EDGE_TLS=internal_ca) is never installed in a trust store: nobody here trusts it.
+	skip_install_trust
+	# No project file name in a log (CLAUDE.md): a session URL keeps only /user/<name>/, every other
+	# URL loses its query (GET /v1/projects/<slug>/files?path=...). Both loggers: the proxy's error
+	# lines carry the request too.
+	log default {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp ^(/user/[^/]+/|[^?]*).* ${1}
+				request>headers>Authorization delete
+				request>headers>Cookie delete
+			}
+		}
+	}
+}
+
+(dns_challenge) {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		resolvers 1.1.1.1
+	}
+}
+
+# Docker's healthcheck, inside the container only.
+http://:8080 {
+	bind 127.0.0.1
+	handle /healthz {
+		respond "ok" 200
+	}
+	handle {
+		respond 404
+	}
+}
+
+# EDGE_TLS=internal_ca: Caddy's own CA, for local runs and the smoke test (no Cloudflare token).
+(internal_ca) {
+	tls internal
+}
+
+{$PUBLIC_HOST}:8443 {
+	import {$EDGE_TLS:dns_challenge}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp ^(/user/[^/]+/|[^?]*).* ${1}
+				request>headers>Authorization delete
+				request>headers>Cookie delete
+			}
+		}
+	}
+
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# The API's public routes only: /internal/* (node, egress layer) never leave the VM.
+	handle /v1/* {
+		reverse_proxy scripts-api:8000
+	}
+
+	handle /hub/* {
+		reverse_proxy jupyterhub:8000
+	}
+
+	handle /user/* {
+		reverse_proxy jupyterhub:8000
+	}
+
+	handle {
+		respond 404
+	}
+}
