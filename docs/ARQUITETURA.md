@@ -152,8 +152,8 @@ dados) sobre o diretório cifrado.
   processos, em hexadecimal: `openssl rand -hex 24`), chave HMAC
   interna (`internal_hmac.key`, 32 bytes em hexadecimal: `openssl rand -hex 32`), token da API
   do JupyterHub, credenciais do OpenBao (AppRole: `openbao_secret_id`), token de leitura do
-  authentik (`authentik_api.token`), token da API do `git-gateway` (`git_gateway.token`), credencial do `git-gateway` (`git_upstream.credential`: chave privada do GitHub App), token da Cloudflare (DNS-01), segredo do
-  site do Pangolin, senha do SMTP (`smtp.password`; vazio se não houver), chave do restic.
+  authentik (`authentik_api.token`), token da API do `git-gateway` (`git_gateway.token`), credencial do `git-gateway` (`git_upstream.credential`: chave privada do GitHub App), token da Cloudflare (DNS-01, `cloudflare_dns.token`), segredo do
+  site do Pangolin (`pangolin_site.secret`), senha do SMTP (`smtp.password`; vazio se não houver), chave do restic.
 - `deploy/.env` só tem valores não secretos (domínios, versões, tamanhos).
 - Rotação documentada em [`OPERACAO.md`](OPERACAO.md).
 

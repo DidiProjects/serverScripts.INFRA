@@ -126,6 +126,9 @@ services:
         aliases: [scripts-api]
       compute_net:
         aliases: [scripts-api]
+      # People's requests, from the edge only.
+      front_net:
+        aliases: [scripts-api]
       # authentik (JWKS, users and groups) and SMTP are outside the VM.
       egress_net: {}
 
@@ -294,7 +297,11 @@ services:
       - ${EXEC_ROOT}/jupyterhub:/srv/jupyterhub
       - sss_pipes:/var/lib/sss/pipes
       - sss_mc:/var/lib/sss/mc:ro
-    networks: [control_net, compute_net]
+    networks:
+      control_net: {}
+      compute_net: {}
+      front_net:
+        aliases: [jupyterhub]
     depends_on: [slurmctld, sssd]
 
   mariadb:
@@ -455,6 +462,57 @@ services:
       control_net: {}
       egress_net: {}
 
+  # The only public entry (roadmap 0.4): TLS ends here, and only /v1/* (scripts-api) and /hub/*,
+  # /user/* (jupyterhub) go through. Certificate by DNS-01, so it reaches Cloudflare and Let's
+  # Encrypt through egress_net. No root, no published port: the tunnel reaches it on edge_net.
+  edge:
+    image: ${EDGE_IMAGE:?set EDGE_IMAGE in deploy/.env}
+    profiles: [edge]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    secrets: [cloudflare_dns_token]
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?}
+    volumes:
+      - ./config/edge:/etc/caddy:ro
+      - ${EXEC_ROOT}/caddy/data:/data
+      - ${EXEC_ROOT}/caddy/config:/config
+    networks:
+      edge_net:
+        aliases: [edge]
+      front_net: {}
+      egress_net: {}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Pangolin's site: a tunnel to the VPS that hands the TCP of PUBLIC_HOST:PUBLIC_PORT to
+  # edge:8443. It reaches nothing else: edge_net (the edge) and egress_net (the VPS).
+  edge-tunnel:
+    image: fosrl/pangolin-cli:0.23.0@sha256:43f786362db1cd4ad60fc46a48c4a62f9bd1f7cc9924902bddd207195f8ba18a
+    profiles: [edge]
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    secrets: [pangolin_site_secret]
+    entrypoint: [sh, -c]
+    command:
+      - >-
+        SITE_SECRET=$$(cat /run/secrets/pangolin_site_secret);
+        export SITE_SECRET;
+        exec /entrypoint.sh
+    environment:
+      PANGOLIN_ENDPOINT: ${PANGOLIN_ENDPOINT:?}
+      SITE_ID: ${PANGOLIN_SITE_ID:?}
+      # Publishes the resource only; no person's device joins this network.
+      DISABLE_CLIENTS: "true"
+    networks: [edge_net, egress_net]
+    depends_on: [edge]
+
 volumes:
   sss_pipes:
   sss_mc:
@@ -503,11 +561,22 @@ secrets:
     file: ${EXEC_ROOT}/secrets/authentik_api.token
   smtp_password:
     file: ${EXEC_ROOT}/secrets/smtp.password
+  # The edge's DNS-01: a Cloudflare token limited to Zone.DNS:Edit on the zone. Pangolin's site
+  # secret, for the tunnel.
+  cloudflare_dns_token:
+    file: ${EXEC_ROOT}/secrets/cloudflare_dns.token
+  pangolin_site_secret:
+    file: ${EXEC_ROOT}/secrets/pangolin_site.secret
 
 networks:
   control_net:
     internal: true
   compute_net:
+    internal: true
+  # The tunnel sees only the edge; the edge reaches only the API and the hub.
+  edge_net:
+    internal: true
+  front_net:
     internal: true
   # The only network with a route out: the egress layer's upstream side.
   egress_net: {}

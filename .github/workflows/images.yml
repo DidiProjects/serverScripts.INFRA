@@ -43,7 +43,9 @@ jobs:
     env:
       REGISTRY: ghcr.io/didiprojects
       TAG: ${{ github.sha }}
-      IMAGES: slurm sssd jupyterhub ide-jupyter ide-rstudio ide-vscode devpi egress-log git-gateway storage-gateway
+      IMAGES: >-
+        slurm sssd jupyterhub ide-jupyter ide-rstudio ide-vscode devpi egress-log git-gateway
+        storage-gateway caddy
     steps:
       - uses: actions/checkout@v4
 

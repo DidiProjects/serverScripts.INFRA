@@ -13,7 +13,7 @@ variable "TAG" {
 }
 
 group "default" {
-  targets = ["slurm", "sssd", "jupyterhub", "ide-jupyter", "ide-rstudio", "ide-vscode", "devpi", "egress-log", "git-gateway", "storage-gateway"]
+  targets = ["slurm", "sssd", "jupyterhub", "ide-jupyter", "ide-rstudio", "ide-vscode", "devpi", "egress-log", "git-gateway", "storage-gateway", "caddy"]
 }
 
 # Every image installs packages through images/shared/apt.sh (named context "shared"); the IDE
@@ -75,4 +75,9 @@ target "storage-gateway" {
   context  = "services/storage-gateway"
   contexts = { shared = "images/shared" }
   tags     = ["${REGISTRY}/serverscripts-storage-gateway:${TAG}"]
+}
+
+target "caddy" {
+  context = "images/caddy"
+  tags    = ["${REGISTRY}/serverscripts-caddy:${TAG}"]
 }
