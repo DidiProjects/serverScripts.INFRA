@@ -99,7 +99,7 @@ if [ -e "/dev/mapper/$MAPPER_NAME" ] && ! mountpoint -q "$EXEC_ROOT"; then
 fi
 if mountpoint -q "$EXEC_ROOT"; then
   step "layout of $EXEC_ROOT"
-  for dir in projects mnt prep-logs activity slurm-logs images models llm db/postgres db/mariadb openbao \
+  for dir in projects mnt prep-logs activity llm slurm-logs images models llm db/postgres db/mariadb openbao \
              git-mirrors pkg-cache; do
     install -d -m 0755 "$EXEC_ROOT/$dir"
   done

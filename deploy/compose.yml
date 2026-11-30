@@ -12,7 +12,137 @@ x-slurm: &slurm
     NODE_CPUS: ${NODE_CPUS:?}
     NODE_MEMORY_MB: ${NODE_MEMORY_MB:?}
 
+# The scripts-api's processes (serverScripts.API): one image, the API and the worker. Secrets as
+# files; the database URL is built from one when the process starts, so no password sits in the
+# environment Compose renders.
+x-scripts: &scripts
+  image: ${SERVERSCRIPTS_API_IMAGE:?set SERVERSCRIPTS_API_IMAGE in deploy/.env}
+  profiles: [control]
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  secrets:
+    - scripts_db_app_password
+    - jwt_key
+    - hub_api_token
+    - internal_hmac_key
+    - git_gateway_token
+    - openbao_secret_id
+    - authentik_api_token
+    - smtp_password
+  environment:
+    AUTHENTIK_ISSUER: ${AUTHENTIK_ISSUER:?}
+    SERVICES_ISSUER: ${SERVICES_ISSUER:-}
+    AUTHENTIK_API_URL: ${AUTHENTIK_API_URL:?}
+    AUTHENTIK_API_TOKEN_FILE: /run/secrets/authentik_api_token
+    SESSION_MEMORY_MB_PER_CPU: ${SESSION_MEMORY_MB_PER_CPU:?NODE_MEMORY_MB / NODE_CPUS}
+    SLURMRESTD_URL: http://slurmrestd:6820
+    SLURM_JWT_KEY_FILE: /run/secrets/jwt_key
+    JUPYTERHUB_API_URL: http://jupyterhub:8081/hub/api
+    JUPYTERHUB_API_TOKEN_FILE: /run/secrets/hub_api_token
+    JUPYTERHUB_PUBLIC_URL: https://${PUBLIC_HOST}:${PUBLIC_PORT}
+    IDE_IMAGES: ${IDE_IMAGES:-{}}
+    OPENBAO_ADDR: http://openbao:8200
+    OPENBAO_ROLE_ID: ${OPENBAO_ROLE_ID:?}
+    OPENBAO_SECRET_ID_FILE: /run/secrets/openbao_secret_id
+    GIT_GATEWAY_URL: http://git-gateway:8083
+    GIT_GATEWAY_TOKEN_FILE: /run/secrets/git_gateway_token
+    INTERNAL_HMAC_KEY_FILE: /run/secrets/internal_hmac_key
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_PORT: ${SMTP_PORT:-587}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+    MAIL_FROM: ${MAIL_FROM:-}
+    CORS_ORIGINS: ${CORS_ORIGINS:-}
+  depends_on:
+    scripts-migrate:
+      condition: service_completed_successfully
+
 services:
+  # The scripts-api's database. `scripts` owns the schema (migrations); the processes connect as
+  # scripts_app (config/scripts-db), which the migrations grant only what each table allows: never
+  # UPDATE or DELETE on the audit.
+  scripts-db:
+    image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
+    profiles: [control]
+    restart: unless-stopped
+    secrets: [scripts_db_owner_password, scripts_db_app_password]
+    environment:
+      POSTGRES_DB: scripts
+      POSTGRES_USER: scripts
+      POSTGRES_PASSWORD_FILE: /run/secrets/scripts_db_owner_password
+    volumes:
+      - ${EXEC_ROOT}/db/postgres:/var/lib/postgresql/data
+      - ./config/scripts-db:/docker-entrypoint-initdb.d:ro
+    networks: [control_net]
+    healthcheck:
+      test: [CMD, pg_isready, -U, scripts, -d, scripts]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Migrations as the owner, once per start, before the API and the worker (alembic upgrade head).
+  scripts-migrate:
+    image: ${SERVERSCRIPTS_API_IMAGE:?set SERVERSCRIPTS_API_IMAGE in deploy/.env}
+    profiles: [control]
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    secrets: [scripts_db_owner_password]
+    entrypoint: [sh, -c]
+    command:
+      - >-
+        p=$$(cat /run/secrets/scripts_db_owner_password);
+        DATABASE_URL="postgresql+asyncpg://scripts:$$p@scripts-db:5432/scripts"
+        exec alembic upgrade head
+    networks: [control_net]
+    depends_on:
+      scripts-db:
+        condition: service_healthy
+
+  # The API: people through the edge, the node's Prolog (project keys) and egress-log on
+  # compute_net/control_net, the storage-gateway through its socket. The session-facing files it
+  # reads are mounted read-only; the AI batches' folder is its to write (items).
+  scripts-api:
+    <<: *scripts
+    entrypoint: [sh, -c]
+    command:
+      - >-
+        p=$$(cat /run/secrets/scripts_db_app_password);
+        DATABASE_URL="postgresql+asyncpg://scripts_app:$$p@scripts-db:5432/scripts"
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '*'
+    volumes:
+      - storage_gw:/run/storage-gateway
+      - ${EXEC_ROOT}/prep-logs:/srv/exec/prep-logs:ro
+      - ${EXEC_ROOT}/activity:/srv/exec/activity:ro
+      - ${EXEC_ROOT}/llm:/srv/exec/llm
+    networks:
+      control_net:
+        aliases: [scripts-api]
+      compute_net:
+        aliases: [scripts-api]
+      # authentik (JWKS, users and groups) and SMTP are outside the VM.
+      egress_net: {}
+
+  # The worker: reconciliation, previews, warnings, inactivity, retention, webhooks (one process,
+  # an advisory lock per task).
+  scripts-worker:
+    <<: *scripts
+    entrypoint: [sh, -c]
+    command:
+      - >-
+        p=$$(cat /run/secrets/scripts_db_app_password);
+        DATABASE_URL="postgresql+asyncpg://scripts_app:$$p@scripts-db:5432/scripts"
+        exec python -m app.worker
+    volumes:
+      - storage_gw:/run/storage-gateway
+      - ${EXEC_ROOT}/prep-logs:/srv/exec/prep-logs:ro
+      - ${EXEC_ROOT}/activity:/srv/exec/activity:ro
+      - ${EXEC_ROOT}/llm:/srv/exec/llm
+    networks: [control_net, egress_net]
+
   slurmctld:
     <<: *slurm
     profiles: [control]
@@ -353,6 +483,20 @@ secrets:
   # The GitHub App's private key (PEM), or the fixed token with GIT_UPSTREAM_MODE=token.
   git_upstream_credential:
     file: ${EXEC_ROOT}/secrets/git_upstream.credential
+  # The scripts-api's database: the owner (migrations) and the processes' role. Hex, so they go
+  # into a URL as they are.
+  scripts_db_owner_password:
+    file: ${EXEC_ROOT}/secrets/scripts_db_owner.password
+  scripts_db_app_password:
+    file: ${EXEC_ROOT}/secrets/scripts_db_app.password
+  # The scripts-api's AppRole secret id (infra/openbao-setup.sh writes it).
+  openbao_secret_id:
+    file: ${EXEC_ROOT}/secrets/openbao_secret_id
+  # authentik API token (read users and groups) and the SMTP password, for the scripts-api.
+  authentik_api_token:
+    file: ${EXEC_ROOT}/secrets/authentik_api.token
+  smtp_password:
+    file: ${EXEC_ROOT}/secrets/smtp.password
 
 networks:
   control_net:
