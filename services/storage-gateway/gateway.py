@@ -31,7 +31,10 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-import quota
+# python3 -I (the image's entrypoint) leaves the script's own folder off sys.path; the folder is
+# root's, in the image (CI, 2026-12-01: "No module named 'quota'").
+sys.path.insert(0, str(Path(__file__).parent))
+import quota  # noqa: E402
 
 PROJECTS = Path(os.environ.get("PROJECTS_ROOT", "/srv/exec/projects"))
 SOCKET_PATH = os.environ.get("SOCKET_PATH", "/run/storage-gateway/gw.sock")
