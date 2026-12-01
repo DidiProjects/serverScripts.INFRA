@@ -83,6 +83,18 @@ STORAGE_GATEWAY_IMAGE=$storage_gateway_image
 SCRIPTS_API_EVENTS_URL=http://scripts-api:8000/internal/slurm/events
 EGRESS_EVENTS_URL=http://scripts-api:8000/internal/egress/events
 SCRIPTS_API_URL=http://scripts-api:8000
+# Required by services this test replaces (scripts-api) or never starts (the real API's database,
+# migrations and worker; the edge): Compose interpolates every service, started or not.
+SERVERSCRIPTS_API_IMAGE=$hub_image
+OPENBAO_ROLE_ID=queue-test
+AUTHENTIK_ISSUER=https://auth.invalid/application/o/trem/
+AUTHENTIK_API_URL=https://auth.invalid/api/v3
+SESSION_MEMORY_MB_PER_CPU=512
+LLM_GID=20999
+PUBLIC_HOST=scripts.invalid
+EDGE_IMAGE=$hub_image
+PANGOLIN_ENDPOINT=https://pangolin.invalid
+PANGOLIN_SITE_ID=queue-test
 SSSD_IMAGE=$sssd_image
 JUPYTERHUB_IMAGE=$hub_image
 HUB_AUTHENTICATOR=null

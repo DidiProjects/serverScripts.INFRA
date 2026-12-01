@@ -8,19 +8,33 @@ services:
       control_net:
         aliases: [ldap-outpost]
 
-  # The scripts-api's internal events route, checking signatures like the API.
+  # The scripts-api's internal events route, checking signatures like the API. Nothing of the real
+  # one's start (migrations first, the database URL) applies to the stand-in.
   scripts-api:
     image: ${JUPYTERHUB_IMAGE}
     profiles: [control]
     entrypoint: [python3, /stub/api_stub.py]
-    volumes:
+    command: !reset []
+    depends_on: !reset {}
+    # Its own mounts and secret only: the real API's (database passwords, OpenBao, the storage
+    # gateway's socket) are not created by this test (CI, PR #41: "bind source path does not
+    # exist: .../secrets/openbao_secret_id").
+    volumes: !override
       - ../tests/queue/api_stub.py:/stub/api_stub.py:ro
-    secrets: [internal_hmac_key]
+    secrets: !override [internal_hmac_key]
     # compute_net too: the node's Prolog asks it for encrypted projects' keys (roadmap 4.2).
     networks:
       control_net: {}
       compute_net:
         aliases: [scripts-api]
+
+  # The real API's database, migrations and worker never start here (no profile turns them on).
+  scripts-db:
+    profiles: !override [real-api]
+  scripts-migrate:
+    profiles: !override [real-api]
+  scripts-worker:
+    profiles: !override [real-api]
 
   # Stands in for GitHub behind the git-gateway (roadmap 3.3), with the platform's token.
   fake-github:
