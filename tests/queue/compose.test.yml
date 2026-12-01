@@ -16,9 +16,12 @@ services:
     entrypoint: [python3, /stub/api_stub.py]
     command: !reset []
     depends_on: !reset {}
-    volumes:
+    # Its own mounts and secret only: the real API's (database passwords, OpenBao, the storage
+    # gateway's socket) are not created by this test (CI, PR #41: "bind source path does not
+    # exist: .../secrets/openbao_secret_id").
+    volumes: !override
       - ../tests/queue/api_stub.py:/stub/api_stub.py:ro
-    secrets: [internal_hmac_key]
+    secrets: !override [internal_hmac_key]
     # compute_net too: the node's Prolog asks it for encrypted projects' keys (roadmap 4.2).
     networks:
       control_net: {}
