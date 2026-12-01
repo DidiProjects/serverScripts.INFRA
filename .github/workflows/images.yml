@@ -5,9 +5,11 @@ name: Images
 # main also publishes ghcr.io/didiprojects/serverscripts-<name>:<sha>, the tag deploy/.env pins.
 # Nothing is ever built on the server.
 
+# Actions minutes are counted: a PR into develop is checked, and main is checked again on merge
+# (it publishes). Pushes to work branches and develop run nothing.
 on:
   pull_request:
-    branches: [develop, main]
+    branches: [develop]
     paths:
       - "images/**"
       - "services/**"
@@ -17,7 +19,7 @@ on:
       - "tests/ldap/**"
       - ".github/workflows/images.yml"
   push:
-    branches: [develop, main]
+    branches: [main]
     paths:
       - "images/**"
       - "services/**"
