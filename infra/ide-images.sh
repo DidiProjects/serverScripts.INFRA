@@ -2,7 +2,7 @@
 # The IDE images sessions run: /srv/exec/images/ide-<name>.sif, from the images CI published.
 # Runs inside the VM, as root:
 #
-#   sudo infra/ide-images.sh <sha> [jupyter rstudio vscode]
+#   sudo infra/ide-images.sh <sha> [jupyter rstudio vscode terminal]
 #
 # Nothing is compiled here: each image is pulled by its CI tag (the SHA that passed the queue test)
 # and only converted to .sif with the Apptainer of the Slurm image, as the queue test does. Each
@@ -22,7 +22,7 @@ sha=${1:-}
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "usage: ide-images.sh <40-character commit sha> [ide...]"
 shift
 ides=("$@")
-[ ${#ides[@]} -gt 0 ] || ides=(jupyter rstudio vscode)
+[ ${#ides[@]} -gt 0 ] || ides=(jupyter rstudio vscode terminal)
 
 # The converter: the Slurm image deploy/.env pins (it carries Apptainer).
 slurm_image=$(sed -n 's/^SLURM_IMAGE=//p' "$DEPLOY_DIR/.env" | tail -n 1)
@@ -46,7 +46,7 @@ pull() { # the VM's network drops some connections (first install, 2026-12-02): 
 
 pull "$slurm_image" || die "cannot pull $slurm_image"
 for ide in "${ides[@]}"; do
-  case "$ide" in jupyter | rstudio | vscode) ;; *) die "unknown IDE '$ide'" ;; esac
+  case "$ide" in jupyter | rstudio | vscode | terminal) ;; *) die "unknown IDE '$ide'" ;; esac
   image="$REGISTRY/serverscripts-ide-$ide:$sha"
   step "$ide: pulling $image"
   pull "$image" || die "cannot pull $image"

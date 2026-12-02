@@ -16,8 +16,8 @@ from tornado import web
 
 # /proxy/<port> and /proxy/<host>:<port> (jupyter-server-proxy) would serve the browser anything
 # a person starts in the terminal, a file server included. host_allowlist only covers the
-# <host>:<port> form (measured: /proxy/<port> still answered 200). RStudio and VS Code have
-# their own routes (/rstudio/, /vscode/) and stay open.
+# <host>:<port> form (measured: /proxy/<port> still answered 200). RStudio, VS Code and the
+# terminal have their own routes (/rstudio/, /vscode/, /terminal/) and stay open.
 _CLOSED = ("/files/.*", "/nbconvert/.*", "/view/.*", "/proxy/.*")
 NOTICE = Path("/run/exec/notice")
 

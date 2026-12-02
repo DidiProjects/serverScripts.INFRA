@@ -25,6 +25,7 @@ declare -A ide_images=(
   [jupyter]=${IDE_JUPYTER_IMAGE:-serverscripts-ide-jupyter:dev}
   [rstudio]=${IDE_RSTUDIO_IMAGE:-serverscripts-ide-rstudio:dev}
   [vscode]=${IDE_VSCODE_IMAGE:-serverscripts-ide-vscode:dev}
+  [terminal]=${IDE_TERMINAL_IMAGE:-serverscripts-ide-terminal:dev}
 )
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 deploy=$(cd "$here/../../deploy" && pwd)
@@ -542,17 +543,18 @@ stop_session() {
 }
 stop_session
 
-# 10. RStudio and VS Code (roadmap 2.2-2.3): the same path, the IDE behind the single-user server.
+# 10. RStudio, VS Code and the terminal (roadmap 2.2-2.3, UX-SERVIDOR 4.1): the same path, the IDE
+# behind the single-user server.
 # Each opens for ana through the hub, its terminal is as confined as JupyterLab's, and the IDE
 # listens on no TCP port: sessions share the node's network, and it has no login of its own.
-for ide in rstudio:/rstudio/:RStudio vscode:/vscode/:vscode-workbench; do
+for ide in rstudio:/rstudio/:RStudio vscode:/vscode/:vscode-workbench terminal:/terminal/:ttyd; do
   IFS=: read -r name path marker <<<"$ide"
   hub POST /users/ana/servers/teste "{\"ide\": \"$name\", \"cpus\": 1, \"hours\": 1, \"qos\": \"normal\", \"account\": \"proj-teste\"}" >/dev/null
   wait_ready "$name"
   open_ide "$path" "$marker"
   inside=$(compose exec -T slurmd runuser -u ana -- sh -c "umask 0007; apptainer exec --containall --cleanenv     --bind /srv/exec/projects/teste:/home/teste --home /srv/exec/projects/teste/.ide:/home/teste/.ide --pwd /home/teste --env EXEC_PROJECT_DIR=/home/teste /srv/exec/images/ide-$name.sif sh -s"     <"$here/inside_session.sh" 2>&1 || true)
   [ "$(tail -1 <<<"$inside")" = confined ] || fail "inside the $name session: $inside"
-  ports=$(compose exec -T slurmd sh -c 'for p in $(pgrep -f "rserver|code-server"); do ls -l /proc/$p/fd 2>/dev/null; done | grep -o "socket:\[[0-9]*\]" | tr -d "socket:[]" | while read -r i; do grep -h " $i " /proc/net/tcp /proc/net/tcp6; done' || true)
+  ports=$(compose exec -T slurmd sh -c 'for p in $(pgrep -f "rserver|code-server|ttyd"); do ls -l /proc/$p/fd 2>/dev/null; done | grep -o "socket:\[[0-9]*\]" | tr -d "socket:[]" | while read -r i; do grep -h " $i " /proc/net/tcp /proc/net/tcp6; done' || true)
   [ -z "$ports" ] || fail "$name listens on the node's network: $ports"
   no_download "$name"
   stop_session
