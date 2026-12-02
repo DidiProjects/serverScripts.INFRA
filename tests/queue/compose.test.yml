@@ -8,6 +8,12 @@ services:
       control_net:
         aliases: [ldap-outpost]
 
+  # authentik's real outpost never starts here: the directory above takes its name.
+  ldap-outpost:
+    profiles: !override [real-ldap]
+  sssd:
+    depends_on: !override [ldap]
+
   # The scripts-api's internal events route, checking signatures like the API. Nothing of the real
   # one's start (migrations first, the database URL) applies to the stand-in.
   scripts-api:

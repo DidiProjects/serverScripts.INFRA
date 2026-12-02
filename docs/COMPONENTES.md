@@ -120,9 +120,14 @@ Legenda de privilégios: **nenhum** = usuário não root, sistema de arquivos so
   `sssd`. O gocryptfs entra no 4.2.
 
 ### `ldap-outpost`
-- **Imagem:** outpost LDAP do authentik, apontando para `auth.didilv93.com`.
-- **Faz:** expõe os usuários e grupos do authentik por LDAP dentro da VM.
-- **Segredo:** token do outpost.
+- **Imagem:** outpost LDAP oficial do authentik (`ghcr.io/goauthentik/ldap`), fixada por digest e
+  na mesma versão do authentik (trem.AUTH, `compose.yml`).
+- **Faz:** expõe os usuários e grupos do authentik por LDAP dentro da VM (`ldap-outpost:3389`, só
+  na `control_net`). Fala com `AUTHENTIK_URL` pela `egress_net`.
+- **No authentik:** provider, aplicação, outpost e conta de bind `exec-sssd` vêm do blueprint
+  `blueprints/serverscripts.yaml` do trem.AUTH.
+- **Segredo:** token do outpost (`ldap_outpost.token`, copiado da tela *Outposts* do authentik), lido
+  pelo próprio processo; nunca no `.env`.
 
 ### `sssd`
 - **Imagem:** própria (`images/sssd/`), Ubuntu + `sssd-ldap`.

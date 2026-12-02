@@ -40,6 +40,9 @@ root write auth/approle/role/scripts-api token_policies=scripts-api token_ttl=1h
 role_id=$(root read -field=role_id auth/approle/role/scripts-api/role-id)
 umask 0377
 root write -f -field=secret_id auth/approle/role/scripts-api/secret-id >"$EXEC_ROOT/secrets/openbao_secret_id"
+# The scripts-api (uid 10001) reads it through exec-secrets, as every secret (infra/unlock.sh).
+chown root:9990 "$EXEC_ROOT/secrets/openbao_secret_id"
+chmod 0440 "$EXEC_ROOT/secrets/openbao_secret_id"
 root token revoke -self >/dev/null
 unset root_token
 

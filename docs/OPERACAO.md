@@ -46,33 +46,51 @@ nas seguintes. Nada é construído no servidor.
    - deixa o Docker desligado no boot: ele só sobe pelo `unlock.sh`.
    Pode ser rodado de novo: cada passo confere antes de agir, e um disco que já tenha qualquer
    assinatura nunca é formatado.
-4. **Segredos:** criar cada arquivo listado no `ARQUITETURA.md`, seção 6, em
-   `/srv/exec/secrets/`. Nenhum é colado em chat, issue ou commit.
-   - **GitHub App do `git-gateway`:** criar um App (permissões de repositório *Contents* leitura e
-     escrita, *Metadata* leitura; sem webhook), instalá-lo nas contas ou organizações cujos
-     repositórios os projetos vão vincular, gerar a chave privada e salvá-la como
-     `git_upstream.credential`; o *App ID* vai em `GITHUB_APP_ID` no `deploy/.env`.
-     `git_gateway.token`: `openssl rand -hex 24`, o mesmo arquivo para a API.
-   - **Lotes de IA:** conta de serviço `scripts-llm` no authentik (entra no LDAP com uid ≥ 10000,
-     então o firewall das sessões vale para ela); o gid do grupo dela vai em `LLM_GID` no
-     `deploy/.env`. Pasta dos lotes: `install -d -o 10001 -g <LLM_GID> -m 2770 /srv/exec/llm`
+4. **authentik** (antes dos segredos: três deles nascem aqui). As pessoas usam o token do provider
+   `trem` (o mesmo login do trem.FRONT; a scripts-api confere `AUTHENTIK_ISSUER` e
+   `SCRIPTS_AUDIENCE=trem` e decide pelos grupos do token, como a trem.API). O resto vem do
+   blueprint `blueprints/serverscripts.yaml` do trem.AUTH, aplicado no deploy dele:
+   - no trem.AUTH, segredos do GitHub `SERVERSCRIPTS_LDAP_BIND_PASSWORD`,
+     `SERVERSCRIPTS_HUB_OIDC_SECRET` e `SERVERSCRIPTS_API_TOKEN` (cada um
+     `openssl rand -hex 32`) e a variável `SERVERSCRIPTS_PUBLIC_URL`
+     (`https://<PUBLIC_HOST>:<PUBLIC_PORT>`); o deploy do trem.AUTH cria grupo
+     `serverscripts:admin`, provider LDAP + aplicação + outpost com a conta de bind `exec-sssd`
+     (*uidStartNumber* `10000`, *gidStartNumber* `20000`: pessoas acima de 10000, a faixa do
+     firewall das sessões, e os mesmos números que a scripts-api calcula), o cliente OIDC
+     `serverscripts-hub` do JupyterHub e a conta só leitura `scripts-api` com o token da API;
+   - à mão: entrar no grupo `serverscripts:admin` (as telas de admin pedem também MFA) e, em
+     *Outposts*, abrir o outpost **serverScripts LDAP** → *View Deployment Info* e copiar o token;
+   - cada projeto é um grupo `exec-proj-<slug>`, com os atributos opcionais `name` (nome exibido)
+     e `kind` (`individual` ou `team`); a scripts-api o descobre sozinha (`sync_members`).
+5. **Segredos**, em `/srv/exec/secrets/` (com o disco destravado), como root. Nenhum é colado em
+   chat, issue ou commit. Dono e modo não importam: o `unlock.sh` deixa todos
+   `root:exec-secrets 0440` a cada subida.
+   ```bash
+   cd /srv/exec/secrets
+   for f in scripts_db_owner.password scripts_db_app.password mariadb.password git_gateway.token; do
+     printf %s "$(openssl rand -hex 24)" > "$f"; done
+   printf %s "$(openssl rand -hex 32)" > internal_hmac.key
+   printf %s "$(openssl rand -hex 32)" > hub_api.token
+   dd if=/dev/urandom of=munge.key bs=1024 count=1
+   dd if=/dev/urandom of=jwt_hs256.key bs=32 count=1
+   : > smtp.password     # vazio sem SMTP
+   ```
+   Os que vêm de fora, cada um com `nano <arquivo>`:
+   - `ldap_bind.password`, `hub_oidc.secret` e `authentik_api.token`: os mesmos valores de
+     `SERVERSCRIPTS_LDAP_BIND_PASSWORD`, `SERVERSCRIPTS_HUB_OIDC_SECRET` e
+     `SERVERSCRIPTS_API_TOKEN` do passo 4; `ldap_outpost.token`: o token do outpost;
+   - `cloudflare_dns.token` (passo 7) e `pangolin_site.secret` (passo 6);
+   - `git_upstream.credential`: a chave privada do **GitHub App do `git-gateway`** (permissões de
+     repositório *Contents* leitura e escrita, *Metadata* leitura; sem webhook; instalado nas contas
+     ou organizações cujos repositórios os projetos vão vincular); o *App ID* vai em
+     `GITHUB_APP_ID` no `deploy/.env`.
+   - `openbao_secret_id` não é criado à mão: o `openbao-setup.sh` grava (passo 8).
+   - **Lotes de IA** (depois): conta de serviço `scripts-llm` no authentik (entra no LDAP com
+     uid ≥ 10000, então o firewall das sessões vale para ela); o gid do grupo dela vai em `LLM_GID`
+     no `deploy/.env`. Pasta dos lotes: `install -d -o 10001 -g <LLM_GID> -m 2770 /srv/exec/llm`
      (10001 é o usuário da imagem da API). Modelo em `/srv/exec/models/model.gguf` e imagem
      `llm.sif` (com `llama-server`) em `/srv/exec/images`. No Slurm, cada serviço externo tem a
      sua conta (`slurm_account` no cadastro do admin) com `scripts-llm` associado a ela.
-   - **Banco da `scripts-api`:** `scripts_db_owner.password` e `scripts_db_app.password`, cada um
-     `openssl rand -hex 24` (hexadecimal: entram na URL do banco como estão). O papel
-     `scripts_app` é criado no primeiro start do `scripts-db`; as migrações rodam a cada subida
-     (`scripts-migrate`) antes da API e do worker.
-5. **authentik:** as pessoas usam o token do provider `trem` (o mesmo login do trem.FRONT; a
-   scripts-api confere `AUTHENTIK_ISSUER` e `SCRIPTS_AUDIENCE=trem` e decide pelos grupos do token,
-   como a trem.API); provider próprio do JupyterHub (cliente confidencial, entra pelo mesmo login),
-   provedor de serviços (client credentials), provedor LDAP + outpost, grupo `serverscripts:admin`.
-   - No provedor LDAP, *uidStartNumber* `10000` e *gidStartNumber* `20000`: pessoas ficam acima
-     de 10000, a faixa a que o firewall das sessões se aplica, e a scripts-api calcula os mesmos
-     números (`AUTHENTIK_UID_START_NUMBER`, `AUTHENTIK_GID_START_NUMBER`).
-   - Cada projeto é um grupo `exec-proj-<slug>`, com os atributos opcionais `name` (nome exibido)
-     e `kind` (`individual` ou `team`); a scripts-api o descobre sozinha (`sync_members`).
-   - Token de API **só leitura** para a scripts-api (grupos e membros).
 6. **Pangolin:** um site para esta VM (id em `PANGOLIN_SITE_ID` e o endereço do servidor em
    `PANGOLIN_ENDPOINT`, no `deploy/.env`; o segredo em `secrets/pangolin_site.secret`) e um
    Resource **TCP** em `PUBLIC_HOST:PUBLIC_PORT` com alvo `edge:8443`. TCP, não HTTP: o TLS
@@ -81,12 +99,16 @@ nas seguintes. Nada é construído no servidor.
    Cloudflare) e um token só com *Zone → DNS → Edit* na zona, em
    `secrets/cloudflare_dns.token`: o `edge` tira o certificado por DNS-01.
 8. **Subir:** na VM, `cp ~/exec-infra/deploy/.env.example ~/exec-infra/deploy/.env`, ajustar
-   endereço, tamanhos e versões das imagens, e `sudo ~/exec-infra/infra/unlock.sh`, que sobe os
-   perfis de `COMPOSE_PROFILES`.
+   endereço, `AUTHENTIK_URL`, tamanhos e versões das imagens, e `sudo ~/exec-infra/infra/unlock.sh`,
+   que sobe os perfis de `COMPOSE_PROFILES`.
+   - As imagens do ghcr são privadas: uma vez, `sudo docker login ghcr.io -u <usuário do GitHub>`
+     com um token *classic* só com `read:packages`.
    - Na primeira vez, `sudo ~/exec-infra/infra/openbao-setup.sh`: guardar a chave de *unseal* que
-     ele mostra no gerenciador de senhas e pôr `OPENBAO_ROLE_ID` no `deploy/.env`.
-9. **Conferir:** `docker compose ps` sem `unhealthy`; `tests/e2e/smoke.sh` contra o próprio
-   servidor (abre e encerra uma sessão de teste).
+     ele mostra no gerenciador de senhas, pôr `OPENBAO_ROLE_ID` no `deploy/.env` e rodar o
+     `unlock.sh` de novo.
+9. **Conferir:** `sudo ~/exec-infra/infra/check.sh <seu usuário do authentik>`: serviços sem
+   `unhealthy` e nenhum parado, a pessoa e os grupos `exec-proj-*` dela no `sssd`, o hub e a API
+   respondendo pela borda e `https://PUBLIC_HOST:PUBLIC_PORT/healthz` com certificado válido.
 
 ## 2. Depois de um reboot
 
