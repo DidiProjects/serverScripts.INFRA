@@ -145,6 +145,10 @@ services:
   # an advisory lock per task).
   scripts-worker:
     <<: *scripts
+    # The image's HEALTHCHECK asks :8000/healthz, which only the API serves: the worker would always
+    # be "unhealthy" (first start on the VM, 2026-12-02). Its tasks log each round instead.
+    healthcheck:
+      disable: true
     entrypoint: [sh, -c]
     command:
       - >-
