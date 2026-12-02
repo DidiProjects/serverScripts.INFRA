@@ -1,0 +1,638 @@
+# The exec platform. Services join only the networks they need (docs/ARQUITETURA.md, section 3)
+# and are grouped in profiles (section 4); infra/unlock.sh starts COMPOSE_PROFILES from .env.
+
+name: exec
+
+x-slurm: &slurm
+  image: ${SLURM_IMAGE:?set SLURM_IMAGE in deploy/.env}
+  restart: unless-stopped
+  init: false
+  secrets: [munge_key]
+  environment:
+    NODE_CPUS: ${NODE_CPUS:?}
+    NODE_MEMORY_MB: ${NODE_MEMORY_MB:?}
+
+# The scripts-api's processes (serverScripts.API): one image, the API and the worker. Secrets as
+# files; the database URL is built from one when the process starts, so no password sits in the
+# environment Compose renders.
+x-scripts: &scripts
+  image: ${SERVERSCRIPTS_API_IMAGE:?set SERVERSCRIPTS_API_IMAGE in deploy/.env}
+  profiles: [control]
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  # The AI batches' folder (/srv/exec/llm) belongs to scripts-llm's group: the API writes the items
+  # there and reads the answers the job writes. exec-secrets: its secrets are root:exec-secrets 0440
+  # on the VM, and the image runs as uid 10001.
+  group_add: ["${LLM_GID:?gid of the scripts-llm account}", "9990"]
+  secrets:
+    - scripts_db_app_password
+    - jwt_key
+    - hub_api_token
+    - internal_hmac_key
+    - git_gateway_token
+    - openbao_secret_id
+    - authentik_api_token
+    - smtp_password
+  environment:
+    AUTHENTIK_ISSUER: ${AUTHENTIK_ISSUER:?}
+    SCRIPTS_AUDIENCE: ${SCRIPTS_AUDIENCE:-trem}
+    SERVICES_ISSUER: ${SERVICES_ISSUER:-}
+    AUTHENTIK_API_URL: ${AUTHENTIK_URL:?}
+    AUTHENTIK_API_TOKEN_FILE: /run/secrets/authentik_api_token
+    SESSION_MEMORY_MB_PER_CPU: ${SESSION_MEMORY_MB_PER_CPU:?NODE_MEMORY_MB / NODE_CPUS}
+    SLURMRESTD_URL: http://slurmrestd:6820
+    SLURM_JWT_KEY_FILE: /run/secrets/jwt_key
+    JUPYTERHUB_API_URL: http://jupyterhub:8081/hub/api
+    JUPYTERHUB_API_TOKEN_FILE: /run/secrets/hub_api_token
+    JUPYTERHUB_PUBLIC_URL: https://${PUBLIC_HOST}:${PUBLIC_PORT}
+    IDE_IMAGES: ${IDE_IMAGES:-{}}
+    OPENBAO_ADDR: http://openbao:8200
+    OPENBAO_ROLE_ID: ${OPENBAO_ROLE_ID:?}
+    OPENBAO_SECRET_ID_FILE: /run/secrets/openbao_secret_id
+    GIT_GATEWAY_URL: http://git-gateway:8083
+    GIT_GATEWAY_TOKEN_FILE: /run/secrets/git_gateway_token
+    INTERNAL_HMAC_KEY_FILE: /run/secrets/internal_hmac_key
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_PORT: ${SMTP_PORT:-587}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+    MAIL_FROM: ${MAIL_FROM:-}
+    CORS_ORIGINS: ${CORS_ORIGINS:-}
+  depends_on:
+    scripts-migrate:
+      condition: service_completed_successfully
+
+services:
+  # The scripts-api's database. `scripts` owns the schema (migrations); the processes connect as
+  # scripts_app (config/scripts-db), which the migrations grant only what each table allows: never
+  # UPDATE or DELETE on the audit.
+  scripts-db:
+    image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
+    profiles: [control]
+    restart: unless-stopped
+    # postgres (70) from the start: started as root, the image drops to postgres with only its own
+    # groups, and config/scripts-db then cannot read the app role's password ("Permission denied"
+    # with the VM's root:exec-secrets 0440, reproduced 2026-12-02). The data folder is 70's
+    # (infra/bootstrap.sh).
+    user: "70:70"
+    group_add: ["9990"]
+    secrets: [scripts_db_owner_password, scripts_db_app_password]
+    environment:
+      POSTGRES_DB: scripts
+      POSTGRES_USER: scripts
+      POSTGRES_PASSWORD_FILE: /run/secrets/scripts_db_owner_password
+    volumes:
+      - ${EXEC_ROOT}/db/postgres:/var/lib/postgresql/data
+      - ./config/scripts-db:/docker-entrypoint-initdb.d:ro
+    networks: [control_net]
+    healthcheck:
+      test: [CMD, pg_isready, -U, scripts, -d, scripts]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Migrations as the owner, once per start, before the API and the worker (alembic upgrade head).
+  scripts-migrate:
+    image: ${SERVERSCRIPTS_API_IMAGE:?set SERVERSCRIPTS_API_IMAGE in deploy/.env}
+    profiles: [control]
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    group_add: ["9990"]
+    secrets: [scripts_db_owner_password]
+    entrypoint: [sh, -c]
+    command:
+      - >-
+        p=$$(cat /run/secrets/scripts_db_owner_password);
+        DATABASE_URL="postgresql+asyncpg://scripts:$$p@scripts-db:5432/scripts"
+        exec alembic upgrade head
+    networks: [control_net]
+    depends_on:
+      scripts-db:
+        condition: service_healthy
+
+  # The API: people through the edge, the node's Prolog (project keys) and egress-log on
+  # compute_net/control_net, the storage-gateway through its socket. The session-facing files it
+  # reads are mounted read-only; the AI batches' folder is its to write (items).
+  scripts-api:
+    <<: *scripts
+    entrypoint: [sh, -c]
+    command:
+      - >-
+        p=$$(cat /run/secrets/scripts_db_app_password);
+        DATABASE_URL="postgresql+asyncpg://scripts_app:$$p@scripts-db:5432/scripts"
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips '*'
+    volumes:
+      - storage_gw:/run/storage-gateway
+      - ${EXEC_ROOT}/prep-logs:/srv/exec/prep-logs:ro
+      - ${EXEC_ROOT}/activity:/srv/exec/activity:ro
+      - ${EXEC_ROOT}/llm:/srv/exec/llm
+    networks:
+      control_net:
+        aliases: [scripts-api]
+      compute_net:
+        aliases: [scripts-api]
+      # People's requests, from the edge only.
+      front_net:
+        aliases: [scripts-api]
+      # authentik (JWKS, users and groups) and SMTP are outside the VM.
+      egress_net: {}
+
+  # The worker: reconciliation, previews, warnings, inactivity, retention, webhooks (one process,
+  # an advisory lock per task).
+  scripts-worker:
+    <<: *scripts
+    entrypoint: [sh, -c]
+    command:
+      - >-
+        p=$$(cat /run/secrets/scripts_db_app_password);
+        DATABASE_URL="postgresql+asyncpg://scripts_app:$$p@scripts-db:5432/scripts"
+        exec python -m app.worker
+    volumes:
+      - storage_gw:/run/storage-gateway
+      - ${EXEC_ROOT}/prep-logs:/srv/exec/prep-logs:ro
+      - ${EXEC_ROOT}/activity:/srv/exec/activity:ro
+      - ${EXEC_ROOT}/llm:/srv/exec/llm
+    networks: [control_net, egress_net]
+
+  slurmctld:
+    <<: *slurm
+    profiles: [control]
+    command: [slurmctld]
+    hostname: slurmctld
+    secrets: [munge_key, jwt_key, internal_hmac_key]
+    environment:
+      NODE_CPUS: ${NODE_CPUS:?}
+      NODE_MEMORY_MB: ${NODE_MEMORY_MB:?}
+      # Job start/end events for the scripts-api (empty: none are sent).
+      SCRIPTS_API_EVENTS_URL: ${SCRIPTS_API_EVENTS_URL:-}
+    volumes:
+      - ./config/slurm:/etc/slurm-templates:ro
+      - ${EXEC_ROOT:?}/slurm/ctld-state:/var/spool/slurmctld
+      - sss_pipes:/var/lib/sss/pipes
+      - sss_mc:/var/lib/sss/mc:ro
+      - ${EXEC_ROOT}/slurm-logs:/var/log/slurm
+    networks: [control_net, compute_net]
+    # The partitions name QoS that only exist once slurm-setup has run (CI, 2026-11-25: "Partition
+    # ide has an invalid AllowQOS"); setup itself waits for slurmdbd.
+    depends_on:
+      slurm-setup:
+        condition: service_completed_successfully
+      sssd:
+        condition: service_started
+
+  slurmdbd:
+    <<: *slurm
+    profiles: [control]
+    command: [slurmdbd]
+    hostname: slurmdbd
+    secrets: [munge_key, mariadb_password, jwt_key]
+    volumes:
+      - ./config/slurm:/etc/slurm-templates:ro
+      - ${EXEC_ROOT}/slurm-logs:/var/log/slurm
+    networks: [control_net]
+    depends_on:
+      mariadb:
+        condition: service_healthy
+
+  # The projects' gocryptfs keys (roadmap 4.3), for the scripts-api alone (AppRole). Starts sealed:
+  # infra/unlock.sh unseals it after every boot; infra/openbao-setup.sh initializes it once.
+  openbao:
+    image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
+    profiles: [control]
+    restart: unless-stopped
+    command: [server, -config=/etc/openbao/openbao.hcl]
+    # mlock keeps keys out of swap.
+    cap_add: [IPC_LOCK]
+    volumes:
+      - ./config/openbao:/etc/openbao:ro
+      - ${EXEC_ROOT}/openbao:/openbao/file
+    networks: [control_net]
+
+  # The scripts-api's only way to project files (roadmap 4.1): each operation as the person
+  # (setpriv), over a Unix socket in the storage_gw volume that only the scripts-api also mounts.
+  # No network. Root by exception, with only what setpriv and closing a project need.
+  storage-gateway:
+    image: ${STORAGE_GATEWAY_IMAGE:?set STORAGE_GATEWAY_IMAGE in deploy/.env}
+    profiles: [control]
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    # /run/gw-mnt: where encrypted projects are opened for one operation, never in a volume.
+    tmpfs: [/tmp, /run/gw-mnt]
+    cap_drop: [ALL]
+    # setpriv to each person; destroy removes files of every member; create gives a new project
+    # folder to its group (CHOWN); gocryptfs mounts with FUSE (SYS_ADMIN, /dev/fuse, and AppArmor's
+    # default profile, which refuses mounts, off for this container only).
+    cap_add: [SETUID, SETGID, DAC_OVERRIDE, FOWNER, CHOWN, SYS_ADMIN]
+    devices: [/dev/fuse]
+    security_opt: [apparmor:unconfined]
+    volumes:
+      - ${EXEC_ROOT}/projects:/srv/exec/projects
+      - storage_gw:/run/storage-gateway
+      - sss_pipes:/var/lib/sss/pipes
+      - sss_mc:/var/lib/sss/mc:ro
+    depends_on:
+      sssd:
+        condition: service_started
+
+  # People and project groups from LDAP for every container that needs them (slurmctld, slurmd,
+  # storage-gateway), served through the sss_pipes socket. LDAP_URI points at authentik's outpost.
+  sssd:
+    image: ${SSSD_IMAGE:?set SSSD_IMAGE in deploy/.env}
+    profiles: [control, compute]
+    restart: unless-stopped
+    secrets: [ldap_bind_password]
+    environment:
+      LDAP_URI: ${LDAP_URI:?}
+      LDAP_BASE_DN: ${LDAP_BASE_DN:?}
+      LDAP_BIND_DN: ${LDAP_BIND_DN:?}
+      LDAP_USER_OBJECT_CLASS: ${LDAP_USER_OBJECT_CLASS:-user}
+      LDAP_GROUP_OBJECT_CLASS: ${LDAP_GROUP_OBJECT_CLASS:-group}
+    volumes:
+      - ./config/sssd.conf.tmpl:/etc/sssd-templates/sssd.conf.tmpl:ro
+      - sss_pipes:/var/lib/sss/pipes
+      - sss_mc:/var/lib/sss/mc
+    networks: [control_net]
+    depends_on: [ldap-outpost]
+
+  # authentik's LDAP outpost: the directory sssd reads (people and project groups), served from
+  # authentik's provider (trem.AUTH, blueprints/serverscripts.yaml). Same version as authentik
+  # (trem.AUTH compose.yml). Its token reaches it only as the environment of its own process.
+  ldap-outpost:
+    image: ghcr.io/goauthentik/ldap:2026.8.6@sha256:aa296faa28d2ac35bc46e2b92d8a94ffeed557ecf8cd213113cecbc46d85d47e
+    profiles: [control, compute]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    group_add: ["9990"]
+    secrets: [ldap_outpost_token]
+    entrypoint: [sh, -c]
+    command:
+      - >-
+        AUTHENTIK_TOKEN=$$(cat /run/secrets/ldap_outpost_token);
+        export AUTHENTIK_TOKEN;
+        exec /ldap
+    environment:
+      AUTHENTIK_HOST: ${AUTHENTIK_URL:?}
+      AUTHENTIK_INSECURE: "false"
+    networks:
+      control_net:
+        aliases: [ldap-outpost]
+      egress_net: {}
+
+  # One-shot at every start: cluster and classes (QoS) in accounting, idempotent.
+  slurm-setup:
+    <<: *slurm
+    profiles: [control]
+    command: [setup]
+    restart: "no"
+    volumes:
+      - ./config/slurm:/etc/slurm-templates:ro
+    networks: [control_net]
+    depends_on:
+      slurmdbd:
+        condition: service_started
+
+  # The REST API the scripts-api uses (as each person, by JWT). control_net only: nothing else
+  # reaches it.
+  slurmrestd:
+    <<: *slurm
+    profiles: [control]
+    command: [slurmrestd]
+    hostname: slurmrestd
+    secrets: []
+    volumes:
+      - ./config/slurm:/etc/slurm-templates:ro
+    networks: [control_net]
+    depends_on:
+      slurmctld:
+        condition: service_started
+
+  # IDE sessions: the API creates named servers here; the hub submits them to Slurm as the person
+  # and its proxy forwards /user/<person>/<project>/ to the IDE on the compute node.
+  jupyterhub:
+    <<: *slurm
+    image: ${JUPYTERHUB_IMAGE:?set JUPYTERHUB_IMAGE in deploy/.env}
+    profiles: [ide]
+    command: [client, jupyterhub, -f, /etc/jupyterhub/jupyterhub_config.py]
+    hostname: jupyterhub
+    secrets: [munge_key, hub_api_token, hub_oidc_secret]
+    environment:
+      NODE_CPUS: ${NODE_CPUS:?}
+      NODE_MEMORY_MB: ${NODE_MEMORY_MB:?}
+      HUB_AUTHENTICATOR: ${HUB_AUTHENTICATOR:-oidc}
+      HUB_JOB_OUTPUT: ${HUB_JOB_OUTPUT:-/dev/null}
+      # The hub's own confidential client in authentik (trem.AUTH, blueprints/serverscripts.yaml);
+      # the person arrives already logged in to authentik from the trem, so no second password.
+      OIDC_CLIENT_ID: ${HUB_OIDC_CLIENT_ID:-serverscripts-hub}
+      OIDC_CALLBACK_URL: https://${PUBLIC_HOST:?}:${PUBLIC_PORT:?}/hub/oauth_callback
+      OIDC_AUTHORIZE_URL: ${AUTHENTIK_URL:?}/application/o/authorize/
+      OIDC_TOKEN_URL: ${AUTHENTIK_URL:?}/application/o/token/
+      OIDC_USERINFO_URL: ${AUTHENTIK_URL:?}/application/o/userinfo/
+    volumes:
+      - ./config/slurm:/etc/slurm-templates:ro
+      - ./config/jupyterhub:/etc/jupyterhub:ro
+      - ${EXEC_ROOT}/jupyterhub:/srv/jupyterhub
+      - sss_pipes:/var/lib/sss/pipes
+      - sss_mc:/var/lib/sss/mc:ro
+    networks:
+      control_net: {}
+      compute_net: {}
+      front_net:
+        aliases: [jupyterhub]
+      # The OIDC code exchange with authentik, outside the VM (as the scripts-api's).
+      egress_net: {}
+    depends_on: [slurmctld, sssd]
+
+  mariadb:
+    image: mariadb:11.4@sha256:a8992b5e5404d11e03c54a31d0c1bdea3fd116d283aa6d1a627551f29045309b
+    profiles: [control]
+    restart: unless-stopped
+    secrets: [mariadb_password]
+    environment:
+      MARIADB_DATABASE: slurm_acct_db
+      MARIADB_USER: slurm
+      MARIADB_PASSWORD_FILE: /run/secrets/mariadb_password
+      # Nothing logs in as root: slurmdbd has its own user.
+      MARIADB_RANDOM_ROOT_PASSWORD: "yes"
+    # slurmdbd's recommended InnoDB settings for the job tables.
+    command: [--innodb-buffer-pool-size=512M, --innodb-lock-wait-timeout=900, --max-allowed-packet=64M]
+    volumes:
+      - ${EXEC_ROOT}/db/mariadb:/var/lib/mysql
+    networks: [control_net]
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Privilege exception (docs/COMPONENTES.md): the compute node, like a bare-metal HPC node, needs
+  # job cgroups, the per-uid session firewall, Apptainer's setuid starter (mount namespaces and
+  # loop devices for the .sif) and FUSE for the encrypted project folders. No published ports,
+  # internal network only, and the VM isolates it from the host.
+  slurmd:
+    <<: *slurm
+    profiles: [compute]
+    command: [slurmd]
+    hostname: exec-node
+    cgroup: private
+    privileged: true
+    # The Prolog asks the scripts-api for encrypted projects' keys, signed (project-key.py).
+    secrets: [munge_key, internal_hmac_key]
+    environment:
+      NODE_CPUS: ${NODE_CPUS:?}
+      NODE_MEMORY_MB: ${NODE_MEMORY_MB:?}
+      SCRIPTS_API_URL: ${SCRIPTS_API_URL:-}
+    volumes:
+      - ${EXEC_ROOT}/slurm/d-spool:/var/spool/slurmd
+      # IDE images (.sif), read-only for the sessions.
+      - ${EXEC_ROOT}/images:/srv/exec/images:ro
+      # Project folders, encrypted with gocryptfs (4.2); each session sees only its own,
+      # opened by the Prolog at /srv/exec/mnt/<job>, as home.
+      - ${EXEC_ROOT}/projects:/srv/exec/projects
+      - sss_pipes:/var/lib/sss/pipes
+      - sss_mc:/var/lib/sss/mc:ro
+      - ${EXEC_ROOT}/slurm-logs:/var/log/slurm
+      # Package preparations' logs and status, one folder per project (prep.sh), for the API.
+      - ${EXEC_ROOT}/prep-logs:/srv/exec/prep-logs
+      # AI batches' items and answers (llm-batch.sh), and the model, read-only.
+      - ${EXEC_ROOT}/llm:/srv/exec/llm
+      - ${EXEC_ROOT}/models:/srv/exec/models:ro
+      # CPU time of the session jobs (session-activity.sh), read-only for the API's inactivity
+      # check; root's, out of the sessions' reach.
+      - ${EXEC_ROOT}/activity:/srv/exec/activity
+      # Tokens of the internet jobs, which the egress-proxy checks (session-prolog.sh).
+      - session_tokens:/run/session-tokens
+    networks:
+      compute_net:
+        aliases: [exec-node]
+    depends_on: [slurmctld, sssd]
+
+  # Package mirrors (plan decision 12.24). Sessions know only http://pacotes:8080 (compute_net);
+  # the mirrors behind it reach the internet through egress_net and are never on compute_net.
+  pkg-proxy:
+    image: nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+    profiles: [egress]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp, /var/cache/nginx]
+    volumes:
+      - ./config/pkg/nginx.conf:/etc/nginx/nginx.conf:ro
+      - pkg_p3m:/var/cache/pkg/p3m
+      - egress_log:/run/egress-log:ro
+    networks:
+      compute_net:
+        aliases: [pacotes]
+      egress_net: {}
+
+  devpi:
+    image: ${DEVPI_IMAGE:?set DEVPI_IMAGE in deploy/.env}
+    profiles: [egress]
+    restart: unless-stopped
+    volumes:
+      - pkg_devpi:/var/lib/devpi
+    networks: [egress_net]
+
+  verdaccio:
+    image: verdaccio/verdaccio:7.1.2@sha256:4addf64c2fd5f86e963444e8a482d7cd20cd2243e01470d548bdb23d0cd609de
+    profiles: [egress]
+    restart: unless-stopped
+    volumes:
+      - ./config/pkg/verdaccio.yaml:/verdaccio/conf/config.yaml:ro
+      - pkg_verdaccio:/verdaccio/storage
+    networks: [egress_net]
+
+  # Free internet for sessions of projects the admin opened (plan decision 12.24); the node's
+  # firewall lets only those jobs reach it.
+  egress-proxy:
+    image: ubuntu/squid:7.2-26.04_edge@sha256:0f1f416ce714f39f439532fb32cc5cd45cf285d56824662a0bd0ea3d6b8e3317
+    profiles: [egress]
+    restart: unless-stopped
+    # Squid itself, not the image's pebble/tail wrapper: its log then reaches docker logs
+    # (measured: through pebble, the access log never showed). As the image's proxy user, whose
+    # group may read the tokens (session-prolog.sh); the image's default uid has no fixed group.
+    user: "13:13"
+    entrypoint: [/usr/sbin/squid-gnutls]
+    command: [-f, /etc/squid/egress/squid.conf, -NYC]
+    volumes:
+      - ./config/egress:/etc/squid/egress:ro
+      # Each session's token, written by the node's Prolog (job-auth.pl).
+      - session_tokens:/run/session-tokens:ro
+      - egress_log:/run/egress-log:ro
+    networks:
+      compute_net:
+        aliases: [egress-proxy]
+      egress_net: {}
+
+  # The egress layer's records to the scripts-api (roadmap 3.5): pkg-proxy, egress-proxy and
+  # git-gateway log to its sockets in the egress_log volume; it posts signed batches. No network
+  # but the API's.
+  egress-log:
+    image: ${EGRESS_LOG_IMAGE:?set EGRESS_LOG_IMAGE in deploy/.env}
+    profiles: [egress]
+    restart: unless-stopped
+    read_only: true
+    secrets: [internal_hmac_key]
+    environment:
+      # Empty: the records are read and dropped (stacks without the API).
+      EGRESS_EVENTS_URL: ${EGRESS_EVENTS_URL:-}
+    volumes:
+      - egress_log:/run/egress-log
+    networks: [control_net]
+
+  # Git for the sessions, only with their project's linked repositories (roadmap 3.3): sessions on
+  # compute_net (8082), the scripts-api on control_net (8083, links and limits), GitHub through
+  # egress_net. Its mirrors hold project code: on the encrypted data disk.
+  git-gateway:
+    image: ${GIT_GATEWAY_IMAGE:?set GIT_GATEWAY_IMAGE in deploy/.env}
+    profiles: [egress]
+    restart: unless-stopped
+    secrets: [git_gateway_token, git_upstream_credential]
+    environment:
+      # github-app (GITHUB_APP_ID, the App's private key as git_upstream_credential) or token.
+      GIT_UPSTREAM_MODE: ${GIT_UPSTREAM_MODE:-github-app}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+    volumes:
+      - ${EXEC_ROOT}/git-gateway:/var/lib/git-gateway
+      - session_tokens:/run/session-tokens:ro
+      - egress_log:/run/egress-log:ro
+    networks:
+      compute_net:
+        aliases: [git-gateway]
+      control_net: {}
+      egress_net: {}
+
+  # The only public entry (roadmap 0.4): TLS ends here, and only /v1/* (scripts-api) and /hub/*,
+  # /user/* (jupyterhub) go through. Certificate by DNS-01, so it reaches Cloudflare and Let's
+  # Encrypt through egress_net. No root, no published port: the tunnel reaches it on edge_net.
+  edge:
+    image: ${EDGE_IMAGE:?set EDGE_IMAGE in deploy/.env}
+    profiles: [edge]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    group_add: ["9990"]
+    secrets: [cloudflare_dns_token]
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?}
+    volumes:
+      - ./config/edge:/etc/caddy:ro
+      - ${EXEC_ROOT}/caddy/data:/data
+      - ${EXEC_ROOT}/caddy/config:/config
+    networks:
+      edge_net:
+        aliases: [edge]
+      front_net: {}
+      egress_net: {}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Pangolin's site: a tunnel to the VPS that hands the TCP of PUBLIC_HOST:PUBLIC_PORT to
+  # edge:8443. It reaches nothing else: edge_net (the edge) and egress_net (the VPS).
+  edge-tunnel:
+    image: fosrl/pangolin-cli:0.23.0@sha256:43f786362db1cd4ad60fc46a48c4a62f9bd1f7cc9924902bddd207195f8ba18a
+    profiles: [edge]
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    secrets: [pangolin_site_secret]
+    entrypoint: [sh, -c]
+    command:
+      - >-
+        SITE_SECRET=$$(cat /run/secrets/pangolin_site_secret);
+        export SITE_SECRET;
+        exec /entrypoint.sh
+    environment:
+      PANGOLIN_ENDPOINT: ${PANGOLIN_ENDPOINT:?}
+      SITE_ID: ${PANGOLIN_SITE_ID:?}
+      # Publishes the resource only; no person's device joins this network.
+      DISABLE_CLIENTS: "true"
+    networks: [edge_net, egress_net]
+    depends_on: [edge]
+
+volumes:
+  sss_pipes:
+  sss_mc:
+  # Caches of public packages only: Docker volumes, outside the encrypted project data.
+  pkg_p3m:
+  pkg_devpi:
+  pkg_verdaccio:
+  # Runtime only, nothing of a project: each session's token (egress-proxy, git-gateway) and
+  # egress-log's sockets.
+  session_tokens:
+  egress_log:
+  # The storage-gateway's socket, shared only with the scripts-api.
+  storage_gw:
+
+# Each file is root:exec-secrets (gid 9990, infra/bootstrap.sh) 0440 on the VM. Compose keeps the
+# host's owner and mode: services running as root read them as they are, the others get the group
+# (group_add) and see only the secrets they mount.
+secrets:
+  ldap_bind_password:
+    file: ${EXEC_ROOT}/secrets/ldap_bind.password
+  # The LDAP outpost's token (authentik: Outposts, the outpost's deployment info).
+  ldap_outpost_token:
+    file: ${EXEC_ROOT}/secrets/ldap_outpost.token
+  # The hub's OIDC client secret, the same value as trem.AUTH's SERVERSCRIPTS_HUB_OIDC_SECRET.
+  hub_oidc_secret:
+    file: ${EXEC_ROOT}/secrets/hub_oidc.secret
+  munge_key:
+    file: ${EXEC_ROOT}/secrets/munge.key
+  hub_api_token:
+    file: ${EXEC_ROOT}/secrets/hub_api.token
+  mariadb_password:
+    file: ${EXEC_ROOT}/secrets/mariadb.password
+  jwt_key:
+    file: ${EXEC_ROOT}/secrets/jwt_hs256.key
+  # HMAC key of the API's internal routes (job events, the egress layer's records), hex.
+  internal_hmac_key:
+    file: ${EXEC_ROOT}/secrets/internal_hmac.key
+  # The scripts-api's bearer token for the git-gateway's links and limits.
+  git_gateway_token:
+    file: ${EXEC_ROOT}/secrets/git_gateway.token
+  # The GitHub App's private key (PEM), or the fixed token with GIT_UPSTREAM_MODE=token.
+  git_upstream_credential:
+    file: ${EXEC_ROOT}/secrets/git_upstream.credential
+  # The scripts-api's database: the owner (migrations) and the processes' role. Hex, so they go
+  # into a URL as they are.
+  scripts_db_owner_password:
+    file: ${EXEC_ROOT}/secrets/scripts_db_owner.password
+  scripts_db_app_password:
+    file: ${EXEC_ROOT}/secrets/scripts_db_app.password
+  # The scripts-api's AppRole secret id (infra/openbao-setup.sh writes it).
+  openbao_secret_id:
+    file: ${EXEC_ROOT}/secrets/openbao_secret_id
+  # authentik API token (read users and groups) and the SMTP password, for the scripts-api.
+  authentik_api_token:
+    file: ${EXEC_ROOT}/secrets/authentik_api.token
+  smtp_password:
+    file: ${EXEC_ROOT}/secrets/smtp.password
+  # The edge's DNS-01: a Cloudflare token limited to Zone.DNS:Edit on the zone. Pangolin's site
+  # secret, for the tunnel.
+  cloudflare_dns_token:
+    file: ${EXEC_ROOT}/secrets/cloudflare_dns.token
+  pangolin_site_secret:
+    file: ${EXEC_ROOT}/secrets/pangolin_site.secret
+
+networks:
+  control_net:
+    internal: true
+  compute_net:
+    internal: true
+  # The tunnel sees only the edge; the edge reaches only the API and the hub.
+  edge_net:
+    internal: true
+  front_net:
+    internal: true
+  # The only network with a route out: the egress layer's upstream side.
+  egress_net: {}

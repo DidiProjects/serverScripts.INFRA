@@ -1,0 +1,40 @@
+#!/usr/sbin/nft -f
+# Network of the compute node, loaded by entrypoint.sh before slurmd starts (roadmap 3.1).
+# Sessions run as people (uid >= 10000) inside this container's network namespace; what they may
+# reach is decided here, by uid, because Apptainer shares the node's network with them.
+#
+# People reach only:
+# - loopback addresses: their own IDE's kernels and Docker's resolver (127.0.0.11), but never the
+#   Slurm ports there (slurmd listens on every address of the node);
+# - the hub's API (tcp/8081), which the single-user server registers with;
+# - the package mirrors at pacotes:8080 (pkg-proxy, plan decision 12.24);
+# - the git-gateway (tcp/8082), which serves only the project's linked repositories (roadmap 3.3);
+# - the egress-proxy (3128), only from the cgroup of a job in partition ide-net (a project the
+#   admin opened to the internet): chain "internet", rebuilt every 30 s by slurmd's entrypoint.
+# Not slurmctld, not slurmd, not the node's own address (measured: traffic to it leaves through
+# "lo" too, so "oif lo" would let it through), nothing else on compute_net and nothing beyond it
+# (compute_net is internal; the egress layer of phase 3 adds its proxies here).
+# The node itself (root, slurm, munge) is unrestricted.
+
+table inet exec_sessions
+delete table inet exec_sessions
+
+table inet exec_sessions {
+  chain internet {
+  }
+
+  chain output {
+    type filter hook output priority filter; policy accept;
+    meta skuid < 10000 accept
+    tcp dport 6817-6820 meta l4proto tcp reject with tcp reset
+    ip daddr 127.0.0.0/8 accept
+    ip6 daddr ::1 accept
+    ct state established,related accept
+    tcp dport 8081 accept
+    tcp dport 8080 accept
+    tcp dport 8082 accept
+    jump internet
+    meta l4proto tcp reject with tcp reset
+    reject with icmpx admin-prohibited
+  }
+}

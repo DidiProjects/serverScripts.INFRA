@@ -1,0 +1,43 @@
+# Rendered by images/sssd/entrypoint.sh. Values from deploy/.env (LDAP_*) and the Compose secret
+# ldap_bind_password. Shaped for authentik's LDAP outpost: users under ou=users, groups under
+# ou=groups, rfc2307bis membership (member DNs), uidNumber/gidNumber from the provider.
+
+[sssd]
+services = nss
+domains = exec
+
+[nss]
+# Local service users of the containers must never be shadowed by an LDAP entry.
+filter_users = root,slurm,slurmrestd,scripts-api,munge,mysql
+filter_groups = root,slurm,slurmrestd,scripts-api,munge,mysql
+
+[domain/exec]
+id_provider = ldap
+# No password logins anywhere in the VM: sessions start through Slurm, the portal through OIDC.
+auth_provider = none
+access_provider = permit
+
+ldap_uri = ${LDAP_URI}
+ldap_search_base = ${LDAP_BASE_DN}
+ldap_default_bind_dn = ${LDAP_BIND_DN}
+ldap_default_authtok = ${LDAP_BIND_PASSWORD}
+ldap_tls_reqcert = demand
+
+ldap_schema = rfc2307bis
+ldap_user_search_base = ou=users,${LDAP_BASE_DN}
+ldap_user_object_class = ${LDAP_USER_OBJECT_CLASS}
+ldap_user_name = cn
+# Only project groups become POSIX groups in the VM; the rest of authentik stays out.
+ldap_group_search_base = ou=groups,${LDAP_BASE_DN}?subtree?(cn=exec-proj-*)
+ldap_group_object_class = ${LDAP_GROUP_OBJECT_CLASS}
+ldap_group_name = cn
+ldap_group_member = member
+
+# People's ids start at 10000 (authentik LDAP provider: uidStartNumber/gidStartNumber); nothing
+# from LDAP may land on a system id, and the session firewall keys on uid >= 10000.
+min_id = 10000
+
+# New project members show up within a minute (docs/COMPONENTES.md).
+entry_cache_timeout = 60
+enumerate = false
+cache_credentials = false

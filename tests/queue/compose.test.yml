@@ -1,0 +1,67 @@
+# Test-only additions to deploy/compose.yml: a directory shaped like authentik's LDAP outpost.
+services:
+  ldap:
+    # Relative to deploy/: Compose resolves every file of the stack from the first one.
+    build: ../tests/ldap
+    profiles: [control]
+    networks:
+      control_net:
+        aliases: [ldap-outpost]
+
+  # authentik's real outpost never starts here: the directory above takes its name.
+  ldap-outpost:
+    profiles: !override [real-ldap]
+  sssd:
+    depends_on: !override [ldap]
+
+  # The scripts-api's internal events route, checking signatures like the API. Nothing of the real
+  # one's start (migrations first, the database URL) applies to the stand-in.
+  scripts-api:
+    image: ${JUPYTERHUB_IMAGE}
+    profiles: [control]
+    entrypoint: [python3, /stub/api_stub.py]
+    command: !reset []
+    depends_on: !reset {}
+    # Its own mounts and secret only: the real API's (database passwords, OpenBao, the storage
+    # gateway's socket) are not created by this test (CI, PR #41: "bind source path does not
+    # exist: .../secrets/openbao_secret_id").
+    volumes: !override
+      - ../tests/queue/api_stub.py:/stub/api_stub.py:ro
+    secrets: !override [internal_hmac_key]
+    # compute_net too: the node's Prolog asks it for encrypted projects' keys (roadmap 4.2).
+    networks:
+      control_net: {}
+      compute_net:
+        aliases: [scripts-api]
+
+  # The real API's database, migrations and worker never start here (no profile turns them on).
+  scripts-db:
+    profiles: !override [real-api]
+  scripts-migrate:
+    profiles: !override [real-api]
+  scripts-worker:
+    profiles: !override [real-api]
+
+  # Stands in for GitHub behind the git-gateway (roadmap 3.3), with the platform's token.
+  fake-github:
+    image: ${GIT_GATEWAY_IMAGE}
+    profiles: [egress]
+    entrypoint: [python3, /stub/git_upstream.py]
+    volumes:
+      - ../tests/queue/git_upstream.py:/stub/git_upstream.py:ro
+    secrets: [git_upstream_credential]
+    networks: [egress_net]
+
+  git-gateway:
+    environment:
+      GIT_UPSTREAM_MODE: token
+      GIT_UPSTREAM_URL: http://fake-github:8000
+    depends_on: [fake-github]
+
+  # The scripts-api's side of the storage-gateway's socket, for step 17.
+  # The runner's disk is not XFS with prjquota: quotas are covered by the gateway's smoke test.
+  storage-gateway:
+    environment:
+      PROJECT_QUOTAS: "off"
+    volumes:
+      - ../tests/queue/storage_client.py:/stub/storage_client.py:ro

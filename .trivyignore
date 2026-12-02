@@ -1,0 +1,8 @@
+# Each exception is one CVE that no update fixes yet, why it does not apply here, and an expiry
+# date (exp:) after which the scan fails again and the exception is reviewed. Decided by the
+# owner, 2026-12-02.
+
+# cross-spawn 7.0.6, bundled by code-server 4.146.0 (ide-vscode), the latest release on 2026-12-02.
+# Command injection on Windows only (arguments through cmd.exe); the image runs on Linux, where
+# cross-spawn calls the program directly. Drop when code-server ships cross-spawn 7.1.0.
+CVE-2026-137199 exp:2027-01-31

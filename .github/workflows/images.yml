@@ -1,0 +1,119 @@
+name: Images
+
+# images/docker-bake.hcl builds every image together, so the ones that extend others (jupyterhub on
+# slurm) get them in order and share one cache. PRs build, smoke-test, run the queue test and scan;
+# main also publishes ghcr.io/didiprojects/serverscripts-<name>:<sha>, the tag deploy/.env pins.
+# Nothing is ever built on the server.
+
+# Actions minutes are counted: a PR into develop is checked, and main is checked again on merge
+# (it publishes). Pushes to work branches and develop run nothing.
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - "images/**"
+      - "services/**"
+      - "deploy/compose.yml"
+      - "deploy/config/**"
+      - "tests/queue/**"
+      - "tests/ldap/**"
+      - ".github/workflows/images.yml"
+      - ".trivyignore"
+  push:
+    branches: [main]
+    paths:
+      - "images/**"
+      - "services/**"
+      - "deploy/compose.yml"
+      - "deploy/config/**"
+      - "tests/queue/**"
+      - "tests/ldap/**"
+      - ".github/workflows/images.yml"
+      - ".trivyignore"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ghcr.io/didiprojects
+      TAG: ${{ github.sha }}
+      IMAGES: >-
+        slurm sssd jupyterhub ide-jupyter ide-rstudio ide-vscode devpi egress-log git-gateway
+        storage-gateway caddy
+    steps:
+      - uses: actions/checkout@v4
+
+      # The IDE images, loaded into Docker and then converted to .sif, outgrow the runner's free
+      # disk (CI, 2026-11-26: "no space left on device" building ide-rstudio.sif). The runner's
+      # preinstalled SDKs are never used here.
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          df -h /
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        uses: docker/bake-action@v6
+        with:
+          source: .
+          files: images/docker-bake.hcl
+          load: true
+          set: |
+            *.cache-from=type=gha,scope=images
+            *.cache-to=type=gha,scope=images,mode=max
+
+      # Each image (images/*, services/*) may ship a smoke test that runs against the built tag.
+      - name: Smoke tests
+        run: |
+          for name in $IMAGES; do
+            for dir in images services; do
+              if [ -x "$dir/$name/smoke.sh" ]; then
+                "$dir/$name/smoke.sh" "$REGISTRY/serverscripts-$name:$TAG"
+              fi
+            done
+          done
+
+      # The whole stack on the runner's cgroup v2, like the exec VM.
+      - name: Queue test
+        env:
+          SSSD_IMAGE: ${{ env.REGISTRY }}/serverscripts-sssd:${{ env.TAG }}
+          JUPYTERHUB_IMAGE: ${{ env.REGISTRY }}/serverscripts-jupyterhub:${{ env.TAG }}
+          IDE_JUPYTER_IMAGE: ${{ env.REGISTRY }}/serverscripts-ide-jupyter:${{ env.TAG }}
+          IDE_RSTUDIO_IMAGE: ${{ env.REGISTRY }}/serverscripts-ide-rstudio:${{ env.TAG }}
+          IDE_VSCODE_IMAGE: ${{ env.REGISTRY }}/serverscripts-ide-vscode:${{ env.TAG }}
+          DEVPI_IMAGE: ${{ env.REGISTRY }}/serverscripts-devpi:${{ env.TAG }}
+          EGRESS_LOG_IMAGE: ${{ env.REGISTRY }}/serverscripts-egress-log:${{ env.TAG }}
+          GIT_GATEWAY_IMAGE: ${{ env.REGISTRY }}/serverscripts-git-gateway:${{ env.TAG }}
+          STORAGE_GATEWAY_IMAGE: ${{ env.REGISTRY }}/serverscripts-storage-gateway:${{ env.TAG }}
+        run: tests/queue/run.sh "$REGISTRY/serverscripts-slurm:$TAG"
+
+      # A fixable critical vulnerability fails the job, so it is never published.
+      - name: Scan
+        run: |
+          for name in $IMAGES; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$PWD/.trivyignore:/.trivyignore:ro" aquasec/trivy:0.76.1 \
+              image --exit-code 1 --severity CRITICAL --ignore-unfixed --no-progress \
+              --ignorefile /.trivyignore \
+              "$REGISTRY/serverscripts-$name:$TAG"
+          done
+
+      - name: Publish
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for name in $IMAGES; do
+            docker push "$REGISTRY/serverscripts-$name:$TAG"
+          done

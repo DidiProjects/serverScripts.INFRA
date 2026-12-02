@@ -1,0 +1,70 @@
+dn: dc=ldap,dc=goauthentik,dc=io
+objectClass: top
+objectClass: dcObject
+objectClass: organization
+o: test
+dc: ldap
+
+dn: ou=users,dc=ldap,dc=goauthentik,dc=io
+objectClass: organizationalUnit
+ou: users
+
+dn: ou=groups,dc=ldap,dc=goauthentik,dc=io
+objectClass: organizationalUnit
+ou: groups
+
+dn: cn=ana,ou=users,dc=ldap,dc=goauthentik,dc=io
+objectClass: inetOrgPerson
+objectClass: posixAccount
+cn: ana
+sn: test
+uid: ana
+uidNumber: 10001
+gidNumber: 10001
+homeDirectory: /home/ana
+loginShell: /bin/bash
+
+dn: cn=bia,ou=users,dc=ldap,dc=goauthentik,dc=io
+objectClass: inetOrgPerson
+objectClass: posixAccount
+cn: bia
+sn: test
+uid: bia
+uidNumber: 10002
+gidNumber: 10002
+homeDirectory: /home/bia
+loginShell: /bin/bash
+
+# An LDAP entry on a system id must never become a person in the VM (sssd min_id).
+dn: cn=intruso,ou=users,dc=ldap,dc=goauthentik,dc=io
+objectClass: inetOrgPerson
+objectClass: posixAccount
+cn: intruso
+sn: test
+uid: intruso
+uidNumber: 990
+gidNumber: 990
+homeDirectory: /home/intruso
+
+dn: cn=exec-proj-teste,ou=groups,dc=ldap,dc=goauthentik,dc=io
+objectClass: groupOfNames
+objectClass: extensibleObject
+cn: exec-proj-teste
+gidNumber: 20001
+member: cn=ana,ou=users,dc=ldap,dc=goauthentik,dc=io
+
+# An encrypted project (roadmap 4.2), created through the storage-gateway in the queue test.
+dn: cn=exec-proj-cifra,ou=groups,dc=ldap,dc=goauthentik,dc=io
+objectClass: groupOfNames
+objectClass: extensibleObject
+cn: exec-proj-cifra
+gidNumber: 20003
+member: cn=ana,ou=users,dc=ldap,dc=goauthentik,dc=io
+
+# Not a project group: must stay out of the VM.
+dn: cn=financeiro,ou=groups,dc=ldap,dc=goauthentik,dc=io
+objectClass: groupOfNames
+objectClass: extensibleObject
+cn: financeiro
+gidNumber: 20002
+member: cn=bia,ou=users,dc=ldap,dc=goauthentik,dc=io

@@ -1,0 +1,5 @@
+# Single-user side of every IDE image, in /opt/ide. jupyterhub must match the hub's major version:
+# the single-user server talks to it.
+jupyterhub==5.5.5
+batchspawner==1.3.0
+jupyter-server-proxy==4.6.1

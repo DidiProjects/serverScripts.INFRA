@@ -1,0 +1,76 @@
+# Rendered by images/slurm/entrypoint.sh at slurmctld start (NODE_* from deploy/.env) and handed
+# to slurmd by configless mode. The QoS themselves live in accounting (accounting.sh).
+
+ClusterName=exec
+SlurmctldHost=slurmctld
+SlurmctldParameters=enable_configless
+SlurmUser=slurm
+
+AuthType=auth/munge
+CredType=cred/munge
+# slurmrestd forwards each person's JWT (signed by the scripts-api); munge stays internal.
+AuthAltTypes=auth/jwt
+AuthAltParameters=jwt_key=/etc/slurm/jwt_hs256.key
+
+StateSaveLocation=/var/spool/slurmctld
+SlurmdSpoolDir=/var/spool/slurmd
+SlurmctldPidFile=/run/slurm/slurmctld.pid
+SlurmdPidFile=/run/slurm/slurmd.pid
+SlurmctldLogFile=/var/log/slurm/slurmctld.log
+SlurmdLogFile=/var/log/slurm/slurmd.log
+
+# The scripts-api hears of every start and end at once (job-event.sh, in the image); it also
+# reconciles with slurmrestd, so a lost event only delays it.
+PrologSlurmctld=/usr/local/libexec/exec/job-event.sh
+EpilogSlurmctld=/usr/local/libexec/exec/job-event.sh
+# On the node, as root: each job's notice folder (decision 12.23).
+Prolog=/usr/local/libexec/exec/session-prolog.sh
+Epilog=/usr/local/libexec/exec/session-epilog.sh
+
+# Every job lives in its own cgroup: CPUs and memory beyond the request are not reachable.
+ProctrackType=proctrack/cgroup
+TaskPlugin=task/cgroup
+JobAcctGatherType=jobacct_gather/cgroup
+SelectType=select/cons_tres
+SelectTypeParameters=CR_Core_Memory
+
+# Accounting: only people and services registered by the scripts-api (sacctmgr associations,
+# one account per project or client) can run jobs; usage feeds fair-share and the history.
+AccountingStorageType=accounting_storage/slurmdbd
+AccountingStorageHost=slurmdbd
+AccountingStorageEnforce=associations,limits,qos,safe
+AccountingStorageTRES=cpu,mem
+JobAcctGatherFrequency=30
+
+PriorityType=priority/multifactor
+PriorityDecayHalfLife=7-0
+PriorityWeightFairshare=10000
+PriorityWeightAge=1000
+PriorityMaxAge=1-0
+PriorityWeightQOS=100000
+
+# Classes (plan 5.7): alta and normal preempt fundo (AI batches), which is requeued after its
+# GraceTime; sessions are never preempted. Per-QoS settings in accounting.sh.
+PreemptType=preempt/qos
+PreemptMode=REQUEUE
+# Only jobs that ask (--requeue: the AI batches) go back to the queue; a session that fails
+# must not restart on its own.
+JobRequeue=0
+
+ReturnToService=2
+MpiDefault=none
+# Notices reach people through the scripts-api, never by Slurm mail.
+MailProg=/bin/true
+
+NodeName=exec-node CPUs=${NODE_CPUS} RealMemory=${NODE_MEMORY_MB} State=UNKNOWN
+# ide: IDE sessions. prep: package preparation before a session. llm: AI batches.
+# Memory comes with cores (plan decision 12.22): every core carries NODE_MEMORY_MB / NODE_CPUS.
+# A reservation holds cores, so it holds their memory too; a job asking for more memory than its
+# cores carry gets more cores, never someone else's memory. AI batches follow the same rule: CI
+# showed Slurm does not preempt a batch to free memory for a pending reserved session.
+PartitionName=ide Nodes=exec-node Default=YES MaxTime=12:00:00 AllowQos=alta,normal DefMemPerCPU=${MEM_PER_CPU} MaxMemPerCPU=${MEM_PER_CPU} State=UP
+# Sessions of projects the admin opened to the internet (plan decision 12.24): same limits as ide;
+# the node opens the egress-proxy to the jobs of this partition only (session-firewall.nft).
+PartitionName=ide-net Nodes=exec-node MaxTime=12:00:00 AllowQos=alta,normal DefMemPerCPU=${MEM_PER_CPU} MaxMemPerCPU=${MEM_PER_CPU} State=UP
+PartitionName=prep Nodes=exec-node MaxTime=00:30:00 AllowQos=alta,normal DefMemPerCPU=${MEM_PER_CPU} MaxMemPerCPU=${MEM_PER_CPU} State=UP
+PartitionName=llm Nodes=exec-node MaxTime=7-00:00:00 AllowQos=fundo DefMemPerCPU=${MEM_PER_CPU} MaxMemPerCPU=${MEM_PER_CPU} State=UP

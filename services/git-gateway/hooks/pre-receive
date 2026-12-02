@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""pre-receive of every mirror: checks a session's push, then sends it upstream.
+
+The objects of the push are still in Git's quarantine here; refs only move in the mirror if this
+exits 0. So a push is checked (no file with a blocked extension, none above max_file_bytes, all
+of it within max_push_bytes), sent upstream, and only taken by the mirror once the upstream took
+it: the mirror never holds what GitHub refused. The person sees why on their terminal (file
+names included, they are their own); the gateway's record gets counts and bytes only, through
+EXEC_PUSH_RESULT.
+"""
+
+import json
+import os
+import subprocess
+import sys
+
+ZERO = "0" * 40
+
+
+def git(*args, **kwargs):
+    return subprocess.run(["git", *args], capture_output=True, text=True, **kwargs)
+
+
+def result(decision, reason=None, **counts):
+    path = os.environ.get("EXEC_PUSH_RESULT")
+    if path:
+        with open(path, "w") as out:
+            json.dump({"decision": decision, "reason": reason, **counts}, out)
+
+
+def refuse(reason, message, **counts):
+    print(f"git-gateway: push refused: {message}", file=sys.stderr)
+    result("blocked", reason, **counts)
+    sys.exit(1)
+
+
+def main():
+    limits = json.loads(os.environ["EXEC_LIMITS"])
+    blocked = tuple(limits["blocked_extensions"])
+    updates = [line.split() for line in sys.stdin if line.strip()]
+    new = [n for _, n, _ in updates if n != ZERO]
+
+    files = commits = size = 0
+    if new:
+        # Only what this push brings: objects not reachable from what the mirror already has.
+        objects = git("rev-list", "--objects", *new, "--not", "--all", check=True).stdout.splitlines()
+        commits = int(git("rev-list", "--count", *new, "--not", "--all", check=True).stdout)
+        names = {}
+        for line in objects:
+            sha, _, path = line.partition(" ")
+            if path:
+                names.setdefault(sha, path)
+        batch = git("cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)",
+                    input="".join(f"{line.split(' ', 1)[0]}\n" for line in objects), check=True)
+        too_big = []
+        data_files = []
+        for line in batch.stdout.splitlines():
+            sha, kind, bytes_ = line.split()
+            if kind != "blob":
+                continue
+            files += 1
+            size += int(bytes_)
+            path = names.get(sha, sha)
+            if path.lower().endswith(blocked):
+                data_files.append(path)
+            if int(bytes_) > limits["max_file_bytes"]:
+                too_big.append(path)
+        counts = {"files": files, "commits": commits, "bytes": size}
+        if data_files:
+            refuse("data file", "files with a data extension cannot leave the platform: "
+                   + ", ".join(sorted(data_files)[:20]), **counts)
+        if too_big:
+            refuse("file size", f"files above {limits['max_file_bytes']} bytes: "
+                   + ", ".join(sorted(too_big)[:20]), **counts)
+        if size > limits["max_push_bytes"]:
+            refuse("push size", f"{size} bytes in this push, above {limits['max_push_bytes']}", **counts)
+    counts = {"files": files, "commits": commits, "bytes": size}
+
+    # What the person pushed, as they pushed it, and only if the upstream is still where the
+    # mirror saw it (a push to it in between makes this fail instead of overwriting).
+    refspecs = [f"{n if n != ZERO else ''}:{ref}" for _, n, ref in updates]
+    leases = [f"--force-with-lease={ref}:{old if old != ZERO else ''}" for old, _, ref in updates]
+    pushed = git("push", "--atomic", "--porcelain", *leases, os.environ["EXEC_UPSTREAM_URL"], *refspecs,
+                 timeout=600)
+    if pushed.returncode != 0:
+        refuse("upstream", "the upstream refused it:\n" + (pushed.stdout + pushed.stderr)[-1500:], **counts)
+    result("allowed", **counts)
+
+
+if __name__ == "__main__":
+    main()

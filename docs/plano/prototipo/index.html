@@ -1,0 +1,846 @@
+<title>scripts.FRONT protótipo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: trem.FRONT shell (sidebar 280 + app bar) hosting the scripts.FRONT micro-frontend in <main>. Tokens copied from trem.FRONT's MUI theme. */
+:root {
+  --bg: #eef0ff; --paper: #ffffff; --paper2: #f6f7ff; --fg: #141a4a; --muted: #4a5390;
+  --line: rgba(20,26,74,.12); --sel: rgba(44,75,216,.10);
+  --primary: #2c4bd8; --on-primary: #ffffff; --secondary: #c42a62;
+  --ok: #0d8a5f; --warn: #b45309; --err: #d1294b; --info: #6a4fd8;
+  --ok-bg: rgba(13,138,95,.12); --warn-bg: rgba(180,83,9,.12); --err-bg: rgba(209,41,75,.12); --info-bg: rgba(106,79,216,.12); --pri-bg: rgba(44,75,216,.12);
+  --logbg: #0b1437; --logfg: #d9ddff;
+  --font: "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --r: 16px; --r2: 20px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0b1437; --paper: #16215a; --paper2: #1b2766; --fg: #f4f2ff; --muted: #aeb7ea;
+  --line: rgba(174,183,234,.16); --sel: rgba(77,212,255,.12);
+  --primary: #4dd4ff; --on-primary: #0b1437; --secondary: #ff5c8a;
+  --ok: #3ee0a1; --warn: #ffc23d; --err: #ff6b7f; --info: #a393ff;
+  --ok-bg: rgba(62,224,161,.14); --warn-bg: rgba(255,194,61,.14); --err-bg: rgba(255,107,127,.14); --info-bg: rgba(163,147,255,.16); --pri-bg: rgba(77,212,255,.14);
+  --logbg: #070d26; --logfg: #d9ddff; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0b1437; --paper: #16215a; --paper2: #1b2766; --fg: #f4f2ff; --muted: #aeb7ea;
+  --line: rgba(174,183,234,.16); --sel: rgba(77,212,255,.12);
+  --primary: #4dd4ff; --on-primary: #0b1437; --secondary: #ff5c8a;
+  --ok: #3ee0a1; --warn: #ffc23d; --err: #ff6b7f; --info: #a393ff;
+  --ok-bg: rgba(62,224,161,.14); --warn-bg: rgba(255,194,61,.14); --err-bg: rgba(255,107,127,.14); --info-bg: rgba(163,147,255,.16); --pri-bg: rgba(77,212,255,.14);
+  --logbg: #070d26; --logfg: #d9ddff; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 15px; line-height: 1.5; }
+h1, h2, h3 { text-wrap: balance; margin: 0; }
+h1 { font-size: 1.75rem; font-weight: 800; letter-spacing: -.01em; }
+h2 { font-size: 1.2rem; font-weight: 800; }
+h3 { font-size: 1rem; font-weight: 800; }
+p { margin: 0; }
+a { color: var(--primary); }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--mono); font-size: .85em; }
+.muted { color: var(--muted); }
+.small { font-size: .85rem; }
+
+/* prototype bar */
+.proto { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 30; background: var(--fg); color: var(--bg);
+  padding-block: 8px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: .85rem; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 40; background: var(--fg); }
+.proto b { font-weight: 800; }
+.seg { display: inline-flex; border: 1px solid color-mix(in srgb, var(--bg) 40%, transparent); border-radius: 999px; overflow: hidden; }
+.seg button { border: 0; background: transparent; color: inherit; padding: 3px 12px; cursor: pointer; font-weight: 700; }
+.seg button[aria-pressed="true"] { background: var(--bg); color: var(--fg); }
+.proto label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+
+/* shell */
+.shell { display: flex; min-height: calc(100dvh - 40px); }
+.side { width: 280px; flex-shrink: 0; border-right: 1px solid var(--line); background: var(--paper); padding: 16px 12px; display: flex; flex-direction: column; gap: 2px; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 14px; font-weight: 700; font-size: 1.125rem; }
+.brand i { width: 28px; height: 28px; border-radius: 9px; background: linear-gradient(135deg, var(--primary), var(--secondary)); display: inline-block; }
+.side h4 { margin: 0; padding: 18px 12px 6px; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.side a { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 12px; border-radius: 12px; color: var(--muted); text-decoration: none; font-weight: 600; }
+.side a:hover { background: var(--sel); }
+.side a.on { background: var(--sel); color: var(--fg); font-weight: 800; }
+.side a .badge { margin-left: auto; }
+.side .shellonly { opacity: .55; }
+.side a svg { width: 20px; height: 20px; flex-shrink: 0; fill: currentColor; }
+.col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.appbar { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 40px); z-index: 20; background: var(--bg); border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; gap: 8px; min-height: 60px; padding: 0 24px; }
+.appbar .crumbs { flex: 1; min-width: 0; color: var(--muted); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.appbar .crumbs b { color: var(--fg); }
+.avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font-weight: 800; font-size: .9rem; }
+.menubtn { display: none; }
+main { flex: 1; width: 100%; max-width: 1280px; margin: 0 auto; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+@media (min-width: 700px) { main { padding-left: 40px; padding-right: 40px; } }
+.mfe { position: relative; }
+.notes .mfe { outline: 2px dashed var(--secondary); outline-offset: 10px; border-radius: 6px; }
+.notes .mfe::before { content: "micro-frontend scripts.FRONT"; position: absolute; top: -34px; right: 0; font-size: 11px; font-weight: 800; color: var(--secondary); letter-spacing: .06em; text-transform: uppercase; }
+
+@media (max-width: 899px) {
+  .side { position: fixed; z-index: 50; top: 0; bottom: 0; left: 0; transform: translateX(-100%); transition: transform .2s; overflow-y: auto; padding-top: calc(16px + env(safe-area-inset-top, 0px)); }
+  .side.open { transform: none; box-shadow: 0 0 0 100vmax rgba(0,0,0,.4); }
+  .menubtn { display: inline-grid; }
+  .appbar { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+}
+
+/* components */
+.page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin-bottom: 24px; }
+.page-head p { margin-top: 4px; }
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.two { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.side-main { display: grid; gap: 16px; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+@media (max-width: 980px) { .two, .side-main { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--paper); border-radius: var(--r2); padding: 20px; min-width: 0; }
+.card.flat { background: var(--paper2); }
+.card h2 + *, .card h3 + * { margin-top: 12px; }
+.btn { border: 0; border-radius: 999px; padding: 8px 20px; font-weight: 700; cursor: pointer; background: var(--primary); color: var(--on-primary); display: inline-flex; align-items: center; gap: 8px; text-decoration: none; min-height: 40px; }
+.btn.ghost { background: transparent; color: var(--primary); box-shadow: inset 0 0 0 1.5px var(--primary); }
+.btn.text { background: transparent; color: var(--primary); padding-inline: 10px; }
+.btn.danger { background: transparent; color: var(--err); box-shadow: inset 0 0 0 1.5px var(--err); }
+.btn.sm { padding: 4px 14px; min-height: 32px; font-size: .88rem; }
+.btn[disabled] { opacity: .45; cursor: not-allowed; }
+.icon-btn { border: 0; background: transparent; width: 40px; height: 40px; border-radius: 50%; display: inline-grid; place-items: center; cursor: pointer; color: var(--muted); }
+.icon-btn:hover { background: var(--sel); }
+.icon-btn svg { width: 22px; height: 22px; fill: currentColor; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 2px 10px; font-size: .8rem; font-weight: 800; white-space: nowrap; background: var(--sel); color: var(--fg); }
+.chip.ok { background: var(--ok-bg); color: var(--ok); }
+.chip.warn { background: var(--warn-bg); color: var(--warn); }
+.chip.err { background: var(--err-bg); color: var(--err); }
+.chip.info { background: var(--info-bg); color: var(--info); }
+.chip.pri { background: var(--pri-bg); color: var(--primary); }
+.chip .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.chip .dot.pulse { animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+.badge { min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 800; text-align: center; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 20px; overflow-x: auto; }
+.tabs a { padding: 10px 14px; text-decoration: none; color: var(--muted); font-weight: 700; border-bottom: 3px solid transparent; white-space: nowrap; }
+.tabs a.on { color: var(--fg); border-color: var(--primary); }
+.bar { height: 8px; border-radius: 999px; background: var(--sel); overflow: hidden; }
+.bar > i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width .6s; }
+.bar.ok > i { background: var(--ok); } .bar.warn > i { background: var(--warn); } .bar.info > i { background: var(--info); }
+.tbl-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 800; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+tr:last-child td { border-bottom: 0; }
+tr.click { cursor: pointer; } tr.click:hover td { background: var(--sel); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; font-weight: 700; }
+.banner { border-radius: var(--r); padding: 12px 16px; display: flex; gap: 12px; align-items: flex-start; }
+.banner.warn { background: var(--warn-bg); } .banner.info { background: var(--info-bg); } .banner.err { background: var(--err-bg); } .banner.ok { background: var(--ok-bg); }
+.banner b { font-weight: 800; }
+.stat { display: flex; flex-direction: column; gap: 6px; }
+.stat .big { font-size: 1.9rem; font-weight: 800; line-height: 1.1; }
+select, input[type=text], input[type=number], input[type=datetime-local], input[type=time], input[type=search] { background: var(--paper2); border: 1px solid var(--line); border-radius: 12px; padding: 7px 12px; min-height: 38px; max-width: 100%; }
+.switch { position: relative; width: 44px; height: 26px; flex-shrink: 0; }
+.switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+.switch span { position: absolute; inset: 0; border-radius: 999px; background: var(--line); cursor: pointer; transition: background .2s; }
+.switch span::after { content: ""; position: absolute; width: 20px; height: 20px; left: 3px; top: 3px; border-radius: 50%; background: var(--paper); box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .2s; }
+.switch input:checked + span { background: var(--primary); }
+.switch input:checked + span::after { transform: translateX(18px); }
+.switch input:focus-visible + span { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+/* notes */
+.note { display: none; }
+.notes .note { display: flex; gap: 8px; align-items: flex-start; font-size: .78rem; line-height: 1.4; color: var(--secondary); background: color-mix(in srgb, var(--secondary) 9%, transparent); border-radius: 10px; padding: 6px 10px; margin-top: 8px; }
+.notes .note::before { content: "fonte"; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; font-size: .68rem; padding-top: 1px; }
+
+/* project cards */
+.proj { display: flex; flex-direction: column; gap: 12px; text-decoration: none; color: inherit; cursor: pointer; transition: transform .15s; }
+.proj:hover { transform: translateY(-2px); }
+.proj .meta { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* runner builder */
+.scripts { display: flex; flex-direction: column; gap: 8px; }
+.script { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; background: var(--paper2); border: 1px solid var(--line); cursor: grab; user-select: none; }
+.script .lang { font-size: .72rem; font-weight: 800; padding: 1px 7px; border-radius: 6px; background: var(--pri-bg); color: var(--primary); }
+.script .lang.py { background: var(--ok-bg); color: var(--ok); } .script .lang.js { background: var(--warn-bg); color: var(--warn); }
+.script .add { margin-left: auto; }
+.stage { border: 2px dashed var(--line); border-radius: var(--r); padding: 12px; display: flex; flex-direction: column; gap: 8px; min-height: 64px; transition: border-color .15s, background .15s; }
+.stage.over { border-color: var(--primary); background: var(--sel); }
+.stage-head { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: .85rem; color: var(--muted); }
+.stage-items { display: flex; flex-wrap: wrap; gap: 8px; }
+.stage .script { cursor: grab; background: var(--paper); }
+.arrow { text-align: center; color: var(--muted); font-size: .8rem; font-weight: 700; }
+.sizes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 520px) { .sizes { grid-template-columns: minmax(0, 1fr); } }
+.size { border: 2px solid var(--line); border-radius: var(--r); padding: 12px; cursor: pointer; background: transparent; text-align: left; display: flex; flex-direction: column; gap: 2px; }
+.size[aria-pressed="true"] { border-color: var(--primary); background: var(--sel); }
+.size b { font-size: 1rem; }
+
+/* run view */
+.steps { display: flex; flex-direction: column; gap: 10px; }
+.stepgrp { display: flex; gap: 12px; align-items: stretch; }
+.stepgrp .idx { width: 28px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; color: var(--muted); font-weight: 800; font-size: .8rem; }
+.stepgrp .idx::after { content: ""; flex: 1; width: 2px; background: var(--line); margin-top: 4px; }
+.stepgrp:last-child .idx::after { display: none; }
+.stepgrp .items { flex: 1; display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); min-width: 0; }
+.stepcard { border-radius: 14px; background: var(--paper2); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; border: 2px solid transparent; min-width: 0; }
+.stepcard.sel { border-color: var(--primary); }
+.stepcard .top { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.log { background: var(--logbg); color: var(--logfg); font-family: var(--mono); font-size: .8rem; line-height: 1.6; border-radius: 14px; padding: 14px; height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.log .ts { color: #7f89c9; } .log .er { color: #ff8fa0; } .log .pg { color: #4dd4ff; }
+
+/* upload */
+.drop { border: 2px dashed var(--line); border-radius: var(--r2); padding: 28px; text-align: center; display: flex; flex-direction: column; gap: 8px; align-items: center; cursor: pointer; }
+.drop.over { border-color: var(--primary); background: var(--sel); }
+.up { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.up:last-child { border-bottom: 0; }
+.tree { display: flex; flex-direction: column; }
+.tree .f { display: flex; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: 10px; cursor: pointer; }
+.tree .f:hover, .tree .f.sel { background: var(--sel); }
+.tree .dir { font-weight: 800; padding: 10px 10px 4px; font-size: .82rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+
+/* modal */
+.scrim { position: fixed; inset: 0; z-index: 60; background: rgba(5,8,30,.55); display: grid; place-items: center; padding: 16px; }
+.modal { background: var(--paper); border-radius: var(--r2); padding: 24px; width: min(520px, 100%); max-height: 90dvh; overflow: auto; display: flex; flex-direction: column; gap: 16px; }
+.events { display: flex; flex-direction: column; gap: 8px; }
+.ev { display: flex; gap: 10px; align-items: center; color: var(--muted); }
+.ev.done { color: var(--fg); } .ev .tick { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--sel); font-size: .75rem; font-weight: 800; }
+.ev.done .tick { background: var(--ok-bg); color: var(--ok); }
+.ev.now .tick { background: var(--pri-bg); color: var(--primary); animation: pulse 1.2s infinite; }
+
+/* gauges + timeline */
+.gauge { display: flex; flex-direction: column; gap: 8px; }
+.gauge .seg-bar { display: flex; height: 14px; border-radius: 999px; overflow: hidden; background: var(--sel); }
+.gauge .seg-bar i { display: block; height: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: .8rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.c-user { background: var(--primary); } .c-alta { background: var(--secondary); } .c-ia { background: var(--info); } .c-res { background: var(--warn); } .c-ide { background: var(--ok); }
+.timeline { position: relative; }
+.tl-row { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 10px; min-height: 34px; }
+.tl-track { position: relative; height: 22px; background: var(--paper2); border-radius: 8px; }
+.tl-track b { position: absolute; top: 0; bottom: 0; border-radius: 8px; font-size: .7rem; color: #fff; padding: 0 6px; display: flex; align-items: center; overflow: hidden; white-space: nowrap; font-weight: 800; }
+.tl-now { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--err); }
+.tl-scale { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; font-size: .72rem; color: var(--muted); }
+.tl-scale div { display: flex; justify-content: space-between; }
+.cal { display: grid; grid-template-columns: 48px repeat(7, minmax(84px, 1fr)); min-width: 680px; }
+.cal .h { font-size: .8rem; font-weight: 800; padding: 6px; text-align: center; border-bottom: 1px solid var(--line); }
+.cal .h.today { color: var(--primary); }
+.cal .hr { font-size: .7rem; color: var(--muted); text-align: right; padding-right: 6px; height: 22px; }
+.cal .day { position: relative; border-left: 1px solid var(--line); grid-row: span 13; }
+.cal .ev2 { position: absolute; left: 3px; right: 3px; border-radius: 8px; padding: 3px 6px; font-size: .7rem; font-weight: 800; color: #fff; overflow: hidden; }
+.preview-table td, .preview-table th { font-size: .82rem; padding: 6px 8px; }
+.empty { text-align: center; padding: 28px; color: var(--muted); }
+.toast { position: fixed; z-index: 70; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 10px 18px; border-radius: 12px; font-weight: 700; max-width: calc(100% - 32px); }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+
+<style>
+/* additions for the files + IDE sessions model */
+.crumbs-path { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-weight: 700; }
+.crumbs-path button { border: 0; background: transparent; color: var(--primary); font-weight: 800; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+.crumbs-path span { color: var(--muted); }
+.fm td:first-child { width: 100%; }
+.fm .name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.fm .name svg { width: 20px; height: 20px; flex-shrink: 0; fill: var(--muted); }
+.fm .name svg.dir { fill: var(--primary); }
+.fm .name button { border: 0; background: transparent; padding: 0; font-weight: 700; cursor: pointer; text-align: left; color: var(--fg); }
+.fm .name input { width: 100%; }
+.fm tr.sel td { background: var(--sel); }
+.ext { font-size: .7rem; font-weight: 800; padding: 1px 6px; border-radius: 6px; background: var(--sel); color: var(--muted); }
+.opts { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 620px) { .opts { grid-template-columns: minmax(0, 1fr); } }
+.opt { border: 2px solid var(--line); border-radius: var(--r); padding: 12px 14px; cursor: pointer; background: transparent; text-align: left; display: flex; flex-direction: column; gap: 2px; }
+.opt[aria-pressed="true"] { border-color: var(--primary); background: var(--sel); }
+.opt b { font-size: 1rem; }
+.choice { display: flex; flex-wrap: wrap; gap: 8px; }
+.choice button { border: 2px solid var(--line); background: transparent; border-radius: 999px; padding: 5px 14px; font-weight: 700; cursor: pointer; }
+.choice button[aria-pressed="true"] { border-color: var(--primary); background: var(--sel); color: var(--fg); }
+.choice button[disabled] { opacity: .4; cursor: not-allowed; }
+.field { display: flex; flex-direction: column; gap: 8px; }
+.field > label, .field > .lbl { font-weight: 800; font-size: .9rem; }
+.sess { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; align-items: center; }
+@media (max-width: 620px) { .sess { grid-template-columns: minmax(0, 1fr); } }
+.sess h3 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sw { display: flex; flex-wrap: wrap; gap: 6px; }
+/* IDE mock */
+.ide { border-radius: var(--r2); overflow: hidden; background: #1e1f2e; color: #d6d8ee; font-family: var(--mono); font-size: .8rem; display: grid; grid-template-columns: 210px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 190px; height: 560px; }
+@media (max-width: 760px) { .ide { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 0 minmax(0, 1fr) 190px; } .ide .explorer { display: none; } }
+.ide .top { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; padding: 8px 12px; background: #2b2d42; font-family: var(--font); font-size: .82rem; flex-wrap: wrap; }
+.ide .top .left { color: #ffc23d; font-weight: 800; }
+.ide .top .grow { flex: 1; }
+.ide .top button { border: 0; border-radius: 999px; padding: 4px 12px; font-weight: 800; cursor: pointer; background: #4dd4ff; color: #0b1437; }
+.ide .explorer { background: #191a28; padding: 10px 6px; overflow: auto; grid-row: 2 / 4; }
+.ide .explorer div { padding: 2px 8px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ide .explorer .d { color: #8fa0ff; font-weight: 600; }
+.ide .explorer .on { background: #2b2d42; }
+.ide .editor { padding: 12px 14px; overflow: auto; white-space: pre; line-height: 1.6; }
+.ide .editor .k { color: #ff8fd0; } .ide .editor .s { color: #9fe0a8; } .ide .editor .c { color: #7f89c9; } .ide .editor .f { color: #4dd4ff; }
+.ide .term { border-top: 1px solid #33354d; background: #141522; padding: 8px 12px; overflow: auto; white-space: pre-wrap; line-height: 1.55; }
+.ide .term .p { color: #3ee0a1; } .ide .term .e { color: #ff8fa0; } .ide .term .m { color: #7f89c9; }
+.ide .term input { background: transparent; border: 0; color: inherit; font: inherit; outline: none; width: 60%; min-height: 0; padding: 0; }
+</style>
+
+<div class="proto" role="region" aria-label="Controles do protótipo">
+  <b>Protótipo scripts.FRONT</b>
+  <span>Ver como</span>
+  <span class="seg" role="group" aria-label="Papel">
+    <button id="role-user" data-role="user" aria-pressed="true">Usuário</button>
+    <button id="role-admin" data-role="admin" aria-pressed="false">Admin</button>
+  </span>
+  <label><span class="switch"><input type="checkbox" id="notes-toggle"><span></span></span> Mostrar fontes das informações</label>
+  <span style="opacity:.75">Dados fictícios</span>
+</div>
+
+<div class="shell">
+  <nav class="side" id="side" aria-label="Navegação principal"></nav>
+  <div class="col">
+    <header class="appbar">
+      <button class="icon-btn menubtn" id="menubtn" aria-label="Abrir menu de navegação"><svg viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg></button>
+      <div class="crumbs" id="crumbs"></div>
+      <button class="icon-btn" aria-label="Buscar (Ctrl K)"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg></button>
+      <div class="avatar" id="avatar" aria-label="Conta">M</div>
+    </header>
+    <main id="conteudo" tabindex="-1"><div class="mfe" id="app"></div></main>
+  </div>
+</div>
+<div id="layer"></div>
+
+<script>
+const ICONS = {
+  home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
+  folder: 'M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z',
+  file: 'M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
+  table: 'M3 3v18h18V3H3zm8 16H5v-6h6v6zm0-8H5V5h6v6zm8 8h-6v-6h6v6zm0-8h-6V5h6v6z',
+  queue: 'M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z',
+  server: 'M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z',
+  tune: 'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z',
+  cal: 'M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V9h14v11z',
+  bolt: 'M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66l.07-.12C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z',
+  history: 'M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z',
+  box: 'M20 6h-8l-2-2H4v16h16V6zm-2 6h-3v3h-2v-3h-3v-2h3V7h2v3h3v2z',
+  key: 'M12.65 10A5.99 5.99 0 0 0 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6a5.99 5.99 0 0 0 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z',
+  code: 'M9.4 16.6 4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0 4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z',
+  apps: 'M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z',
+  plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z'
+};
+const ico = (n, cls = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" class="${cls}"><path d="${ICONS[n]}"/></svg>`;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const note = (t) => `<div class="note">${t}</div>`;
+
+/* ---------- sample data ---------- */
+const FS = {
+  vendas: {
+    '': [['scripts', 'dir', '', 'hoje 09:40', 'Bruno'], ['dados', 'dir', '', 'hoje 10:12', 'Carla'], ['resultados', 'dir', '', 'ontem 18:02', 'você'], ['README.md', 'md', '2 KB', '12/11', 'você']],
+    'scripts': [['01_importar.R', 'R', '3 KB', 'hoje 09:40', 'Bruno'], ['02_limpar.R', 'R', '8 KB', 'ontem 15:10', 'você'], ['03_modelo.R', 'R', '12 KB', 'ontem 15:44', 'Carla'], ['graficos.py', 'py', '4 KB', '18/11', 'você'], ['relatorio.qmd', 'qmd', '6 KB', '18/11', 'você'], ['renv.lock', 'lock', '41 KB', '18/11', 'você']],
+    'dados': [['vendas_2025.csv', 'csv', '412 MB', '02/11', 'você'], ['vendas_2026_t3.csv', 'csv', '128 MB', 'hoje 10:12', 'Carla'], ['regioes.xlsx', 'xlsx', '88 KB', '02/11', 'você'], ['brutos', 'dir', '', '02/11', 'você']],
+    'dados/brutos': [['export_erp_2026-10.zip', 'zip', '1,1 GB', '02/11', 'você']],
+    'resultados': [['previsao_regioes.png', 'png', '184 KB', 'ontem 18:02', 'você'], ['previsoes.csv', 'csv', '14 MB', 'ontem 18:02', 'você'], ['relatorio.html', 'html', '2,3 MB', 'ontem 18:02', 'você']]
+  }
+};
+const S = {
+  role: 'user',
+  project: 'vendas',
+  path: '',
+  sel: null,
+  renaming: null,
+  confirmDel: null,
+  uploads: [],
+  projects: [
+    { id: 'vendas', name: 'Painel de vendas regional', team: true, role: 'Dona', members: 4, last: 'hoje, 10:12', days: 30, disk: '1,8 GB', quota: '20 GB' },
+    { id: 'satisfacao', name: 'Pesquisa de satisfação 2026', team: false, role: 'Dona', members: 1, last: 'há 6 dias', days: 24, disk: '240 MB', quota: '20 GB' },
+    { id: 'demanda', name: 'Previsão de demanda', team: true, role: 'Membro', members: 3, last: 'há 26 dias', days: 4, disk: '5,2 GB', quota: '50 GB' }
+  ],
+  req: { project: 'vendas', ide: 'rstudio', cpu: 4, mem: 16, hours: 4, when: 'asap', at: '2026-11-25T08:00' },
+  sessions: [
+    { id: 's41', project: 'Previsão de demanda', ide: 'RStudio', cpu: 2, mem: 8, hours: 3, state: 'running', left: 118, total: 180 },
+    { id: 's42', project: 'Painel de vendas regional', ide: 'VS Code', cpu: 8, mem: 32, hours: 6, state: 'queued', pos: 2, eta: 'por volta de 14h00', why: 'Espera a reserva de um serviço externo terminar às 14h' },
+    { id: 's43', project: 'Pesquisa de satisfação 2026', ide: 'JupyterLab', cpu: 4, mem: 16, hours: 8, state: 'scheduled', start: 'amanhã, 08:00' }
+  ],
+  history: [
+    ['Painel de vendas regional', 'RStudio', '4 CPUs · 16 GB', 'ontem 14:00–18:05', '4 h 05 min', '2,1 GB · 1,6 CPU', true],
+    ['Previsão de demanda', 'VS Code', '8 CPUs · 32 GB', '20/11 09:00–17:00', '8 h (terminou no limite)', '29,4 GB · 7,1 CPUs', false],
+    ['Pesquisa de satisfação 2026', 'JupyterLab', '2 CPUs · 4 GB', '18/11 10:30–11:10', '40 min', '1,2 GB · 0,4 CPU', false]
+  ],
+  aiWindow: true,
+  drained: false,
+  classes: { alta: 100, normal: 100, fundo: 85 }
+};
+const IDES = { rstudio: ['RStudio', 'R, Quarto, R Markdown'], jupyter: ['JupyterLab', 'Python e R em notebooks'], vscode: ['VS Code', 'qualquer linguagem, Git integrado'] };
+const P = (id) => S.projects.find((p) => p.id === id);
+
+/* ---------- routing ---------- */
+const ADMIN_NAV = [
+  ['adm-servidor', 'Servidor', 'server'], ['adm-fila', 'Fila completa', 'queue'], ['adm-limites', 'Prioridades e limites', 'tune'],
+  ['adm-reservas', 'Reservas', 'cal'], ['adm-clientes', 'Serviços externos', 'key'], ['adm-ia', 'IA em lotes', 'bolt'],
+  ['adm-projetos', 'Projetos e retenção', 'box'], ['adm-software', 'Software e internet', 'code'], ['adm-auditoria', 'Auditoria', 'history']
+];
+const route = () => (location.hash || '#arquivos').slice(1);
+function go(h) { if (location.hash !== '#' + h) location.hash = h; else render(); }
+
+function renderSide(cur) {
+  const on = (id) => cur === id || (id === 'sessoes' && (cur === 'nova-sessao' || cur === 'ide'));
+  const link = (id, label, icon, extra = '') => `<a href="#${id}" class="${on(id) ? 'on' : ''}">${ico(icon)}<span>${label}</span>${extra}</a>`;
+  let h = `<div class="brand"><i></i>trem</div>
+    <a class="shellonly" href="#arquivos" tabindex="-1" aria-hidden="true">${ico('home')}<span>Início</span></a>
+    <h4>Scripts</h4>
+    ${link('arquivos', 'Arquivos', 'folder')}
+    ${link('sessoes', 'Sessões de IDE', 'code', '<span class="badge">3</span>')}`;
+  if (S.role === 'admin') h += `<h4>Administração · Scripts</h4>` + ADMIN_NAV.map(([id, l, i]) => link(id, l, i, id === 'adm-fila' ? '<span class="badge">8</span>' : '')).join('');
+  h += `<h4 class="shellonly">Outros produtos</h4><a class="shellonly" href="#arquivos" tabindex="-1" aria-hidden="true">${ico('apps')}<span>Catálogo trem</span></a>`;
+  document.getElementById('side').innerHTML = h;
+}
+function crumbs(parts) { document.getElementById('crumbs').innerHTML = parts.map((p, i) => (i === parts.length - 1 ? `<b>${p}</b>` : p)).join(' / '); }
+
+function render() {
+  const r = route();
+  if (r.startsWith('adm-') && S.role !== 'admin') { go('arquivos'); return; }
+  renderSide(r);
+  document.getElementById('side').classList.remove('open');
+  const views = { arquivos: viewFiles, sessoes: viewSessions, 'nova-sessao': viewNewSession, ide: viewIde, 'adm-servidor': admServer, 'adm-fila': admQueue, 'adm-limites': admLimits, 'adm-reservas': admReservations, 'adm-clientes': admClients, 'adm-ia': admAI, 'adm-projetos': admProjects, 'adm-software': admSoftware, 'adm-auditoria': admAudit };
+  document.getElementById('app').innerHTML = (views[r] || viewFiles)();
+  after(r);
+}
+
+/* ---------- user: files (always available, no queue) ---------- */
+const ICON_OF = (t) => (t === 'dir' ? ico('folder', 'dir') : ['csv', 'xlsx', 'zip', 'parquet'].includes(t) ? ico('table') : ico('file'));
+function viewFiles() {
+  const p = P(S.project);
+  crumbs(['Scripts', 'Arquivos', p.name]);
+  const items = (FS[p.id] || {})[S.path] || [];
+  const parts = S.path ? S.path.split('/') : [];
+  const pathNav = `<div class="crumbs-path"><button data-act="cd" data-p="">${p.name}</button>${parts.map((x, i) => `<span>/</span><button data-act="cd" data-p="${parts.slice(0, i + 1).join('/')}">${x}</button>`).join('')}</div>`;
+  const rows = items.map(([n, t, size, mod, who]) => {
+    const full = (S.path ? S.path + '/' : '') + n;
+    const renaming = S.renaming === full;
+    const delAsk = S.confirmDel === full;
+    return `<tr class="${S.sel === full ? 'sel' : ''}">
+      <td><div class="name">${ICON_OF(t)}${renaming ? `<input type="text" id="rn-input" value="${esc(n)}" aria-label="Novo nome">` : t === 'dir' ? `<button data-act="cd" data-p="${full}">${n}</button>` : `<span style="font-weight:700;overflow:hidden;text-overflow:ellipsis">${n}</span>`}${t !== 'dir' ? `<span class="ext">${t}</span>` : ''}</div></td>
+      <td class="num small" style="white-space:nowrap">${size}</td><td class="small" style="white-space:nowrap">${mod}</td><td class="small">${who}</td>
+      <td><div class="row" style="flex-wrap:nowrap;gap:2px">${
+        renaming ? `<button class="btn sm" data-act="rn-ok" data-f="${full}">Salvar</button><button class="btn text sm" data-act="rn-cancel">Cancelar</button>`
+        : delAsk ? `<span class="small" style="white-space:nowrap">Apagar ${t === 'dir' ? 'a pasta e tudo dentro' : ''}?</span><button class="btn sm" style="background:var(--err)" data-act="del-ok" data-f="${full}">Apagar</button><button class="btn text sm" data-act="del-cancel">Não</button>`
+        : `<button class="btn text sm" data-act="rn" data-f="${full}">Renomear</button><button class="btn text sm" data-act="mv" data-f="${full}">Mover</button><button class="btn text sm" style="color:var(--err)" data-act="del" data-f="${full}">Apagar</button>`
+      }</div></td></tr>`;
+  }).join('');
+  const ups = S.uploads.map((u, i) => `<div class="up"><div style="min-width:0"><div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(u.name)} <span class="small muted">→ ${esc(u.dest || p.name)}</span></div><div class="bar ${u.done ? 'ok' : ''}" style="margin-top:6px"><i style="width:${u.p}%"></i></div><div class="small muted num">${u.done ? 'Enviado e conferido' : u.paused ? `Pausado em ${u.p}%` : `${u.p}% · 18 MB/s`}</div></div>
+    ${u.done ? '<span class="chip ok">Pronto</span>' : `<button class="btn text sm" data-act="pause-up" data-i="${i}">${u.paused ? 'Continuar' : 'Pausar'}</button>`}</div>`).join('');
+  return `
+  <div class="page-head"><div><h1>Arquivos</h1><p class="muted">Sempre disponível, sem fila. Envie, organize e apague arquivos da pasta do projeto. Para abrir e editar, use uma sessão de IDE.</p></div>
+    <div class="row"><label for="proj-sel" class="small" style="font-weight:800">Projeto</label><select id="proj-sel">${S.projects.map((x) => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${x.name}</option>`).join('')}</select></div></div>
+  ${p.days <= 7 ? `<div class="banner warn" style="margin-bottom:16px"><span><b>Este projeto será apagado em ${p.days} dias</b> por falta de uso. Abrir uma sessão ou enviar um arquivo renova o prazo.</span></div>` : ''}
+  <div class="side-main">
+    <div class="card stack" style="gap:14px">
+      <div class="row" style="justify-content:space-between">${pathNav}
+        <div class="row" style="gap:6px"><button class="btn ghost sm" data-act="mkdir">${'Nova pasta'}</button><label class="btn sm" for="file-in" style="cursor:pointer">Enviar arquivos</label><input type="file" id="file-in" multiple hidden></div></div>
+      <div class="drop" id="drop" style="padding:14px"><span class="small muted">Solte arquivos aqui para enviar para <b>${esc(S.path || p.name)}</b></span></div>
+      <div class="tbl-wrap"><table class="fm"><thead><tr><th>Nome</th><th>Tamanho</th><th>Alterado</th><th>Por</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="empty">Pasta vazia</td></tr>'}</tbody></table></div>
+      ${note('Listar, enviar (tus), renomear, mover e apagar: scripts-api → storage-gateway, sempre como o uid da pessoa. Não existe abrir, visualizar ou baixar aqui: o conteúdo das bases não volta pela rede.')}
+    </div>
+    <div class="stack">
+      ${ups ? `<div class="card"><h3>Envios</h3><div style="margin-top:6px">${ups}</div><p class="small muted" style="margin-top:8px">Se a conexão cair ou a aba fechar, o envio continua de onde parou.</p></div>` : ''}
+      <div class="card flat stack" style="gap:10px"><h3>${p.name}</h3>
+        <dl class="kv"><dt>Tipo</dt><dd>${p.team ? `Equipe · ${p.members} pessoas` : 'Individual'}</dd><dt>Você é</dt><dd>${p.role}</dd><dt>Espaço</dt><dd class="num">${p.disk} de ${p.quota}</dd><dt>Último uso</dt><dd>${p.last}</dd></dl>
+        <div class="bar"><i style="width:9%"></i></div>
+        <a class="btn" href="#nova-sessao">Abrir este projeto num IDE</a>
+        ${note('Espaço: storage-gateway. Membros: grupo exec-proj-&lt;slug&gt; no authentik.')}
+      </div>
+      <div class="card flat stack" style="gap:8px"><h3>O que não aparece aqui</h3><p class="small">Para ver o conteúdo de um arquivo, abra o projeto numa sessão de IDE. O IDE roda no servidor e mostra os dados só dentro da sessão.</p></div>
+    </div>
+  </div>`;
+}
+
+/* ---------- user: IDE sessions (queued) ---------- */
+function sessionCard(s) {
+  if (s.state === 'running') {
+    const pct = Math.round((s.left / s.total) * 100);
+    return `<div class="card sess"><div class="stack" style="gap:8px"><h3>${s.ide} <span class="chip ok"><span class="dot pulse"></span>Pronta</span></h3>
+      <span class="small muted">${s.project} · ${s.cpu} CPUs · ${s.mem} GB</span>
+      <div class="bar ${s.left < 30 ? 'warn' : 'ok'}"><i style="width:${pct}%"></i></div>
+      <span class="small num" id="left-${s.id}">Termina em ${Math.floor(s.left / 60)} h ${String(s.left % 60).padStart(2, '0')} min. Antes disso, salve o trabalho: a sessão é encerrada no limite.</span>
+      <span class="small muted">Continua ligada com a aba fechada: o que estiver rodando segue rodando. Ao voltar, tudo está como você deixou.</span></div>
+      <div class="row"><a class="btn" href="#ide">Voltar ao ${s.ide}</a><button class="btn ghost sm" data-act="extend">Pedir mais 1 h</button><button class="btn text sm" style="color:var(--err)" data-act="end" data-id="${s.id}">Encerrar</button></div></div>`;
+  }
+  if (s.state === 'queued') return `<div class="card sess"><div class="stack" style="gap:8px"><h3>${s.ide} <span class="chip pri"><span class="dot"></span>Na fila · ${s.pos}º</span></h3>
+      <span class="small muted">${s.project} · ${s.cpu} CPUs · ${s.mem} GB · ${s.hours} h</span>
+      <span class="small"><b>Previsão: ${s.eta}.</b> ${s.why}.</span>
+      <span class="small muted">Com 4 CPUs e 16 GB, começaria agora.</span></div>
+      <div class="row"><button class="btn ghost sm" data-act="shrink">Pedir 4 CPUs · 16 GB</button><button class="btn text sm" style="color:var(--err)" data-act="end" data-id="${s.id}">Desistir</button></div></div>`;
+  return `<div class="card sess"><div class="stack" style="gap:8px"><h3>${s.ide} <span class="chip info"><span class="dot"></span>Agendada</span></h3>
+      <span class="small muted">${s.project} · ${s.cpu} CPUs · ${s.mem} GB · ${s.hours} h</span>
+      <span class="small">Começa <b>${s.start}</b>. Você recebe um e-mail quando estiver pronta.</span></div>
+      <div class="row"><button class="btn text sm" style="color:var(--err)" data-act="end" data-id="${s.id}">Cancelar</button></div></div>`;
+}
+function viewSessions() {
+  crumbs(['Scripts', 'Sessões de IDE']);
+  return `
+  <div class="page-head"><div><h1>Sessões de IDE</h1><p class="muted">Uma sessão é um computador do servidor reservado para você, com o IDE aberto sobre a pasta do projeto.</p></div><a class="btn" href="#nova-sessao">${ico('plus').replace('<svg', '<svg width="18" height="18" fill="currentColor"')} Nova sessão</a></div>
+  <div class="banner warn" style="margin-bottom:16px"><span><b>O servidor está reservado para um serviço externo até 14h</b> (16 de 24 CPUs). Sessões de até 4 CPUs continuam começando na hora.</span></div>
+  <div class="stack">${S.sessions.map(sessionCard).join('') || '<div class="card empty">Nenhuma sessão aberta ou na fila.</div>'}</div>
+  ${note('Cada sessão é um job do Slurm (JupyterHub + batchspawner). Estado, posição e previsão: job_state, state_reason e start_time; posição calculada pela scripts-api. Encerrar: DELETE /hub/api/users/{nome}/servers/{projeto}. Mais tempo: POST /slurm/v0.0.45/job/{id} (time_limit), autorizado pela scripts-api se couber na fila.')}
+  <div class="card" style="margin-top:16px"><h2>Sessões anteriores</h2><div class="tbl-wrap" style="margin-top:8px"><table><thead><tr><th>Projeto</th><th>IDE</th><th>Pedido</th><th>Quando</th><th>Duração</th><th>Uso máximo</th></tr></thead><tbody>
+    ${S.history.map((h) => `<tr><td><b>${h[0]}</b></td><td>${h[1]}</td><td>${h[2]}</td><td class="small">${h[3]}</td><td class="small">${h[4]}</td><td class="small">${h[5]}${h[6] ? '<div><span class="chip warn" style="margin-top:4px">4 CPUs · 16 GB foi mais que o necessário</span></div>' : ''}</td></tr>`).join('')}
+  </tbody></table></div>
+  ${note('Consumo real: histórico do slurmdbd (GET /slurmdb/v0.0.45/jobs/).')}</div>`;
+}
+
+function estimate() {
+  const r = S.req;
+  if (r.when === 'at') return ['Agendada', `começa em ${r.at.replace('T', ' às ').replace(/^(\d{4})-(\d{2})-(\d{2})/, '$3/$2')}`, 'info'];
+  if (r.cpu <= 4 && r.mem <= 16) return ['Começa agora', 'há espaço livre no servidor', 'ok'];
+  if (r.cpu <= 8 && r.mem <= 32) return ['Por volta de 14h00', 'espera a reserva de um serviço externo terminar', 'warn'];
+  return ['Por volta de 16h30', 'precisa de quase metade do servidor livre', 'warn'];
+}
+function viewNewSession() {
+  crumbs(['Scripts', 'Sessões de IDE', 'Nova sessão']);
+  const r = S.req, e = estimate();
+  const ch = (key, vals, fmt, max) => `<div class="choice" role="group">${vals.map((v) => `<button data-act="req" data-k="${key}" data-v="${v}" aria-pressed="${r[key] === v}" ${max && v > max ? 'disabled' : ''}>${fmt(v)}</button>`).join('')}</div>`;
+  return `<a href="#sessoes" class="small" style="font-weight:700">← Sessões de IDE</a>
+  <div class="page-head" style="margin-top:8px"><div><h1>Nova sessão</h1><p class="muted">Escolha o projeto, o IDE e o tamanho do computador. O pedido entra na fila e você é avisado quando estiver pronto.</p></div></div>
+  <div class="side-main">
+    <div class="card stack" style="gap:22px">
+      <div class="field"><label for="rq-proj">Projeto</label><select id="rq-proj">${S.projects.map((x) => `<option value="${x.id}" ${x.id === r.project ? 'selected' : ''}>${x.name}</option>`).join('')}</select></div>
+      <div class="field"><span class="lbl">IDE</span><div class="opts">${Object.entries(IDES).map(([k, [n, d]]) => `<button class="opt" data-act="req" data-k="ide" data-v="${k}" aria-pressed="${r.ide === k}"><b>${n}</b><span class="small muted">${d}</span></button>`).join('')}</div></div>
+      <div class="field"><span class="lbl">CPUs</span>${ch('cpu', [1, 2, 4, 8, 16], (v) => `${v}`, 16)}</div>
+      <div class="field"><span class="lbl">Memória</span>${ch('mem', [4, 8, 16, 32, 64], (v) => `${v} GB`, 64)}</div>
+      <div class="field"><span class="lbl">Duração</span>${ch('hours', [1, 2, 4, 8, 12], (v) => `${v} h`, 12)}<span class="small muted">A sessão fica ligada o tempo todo, mesmo com o navegador fechado: scripts longos continuam rodando e você volta quando quiser, de onde parou. No fim do tempo ela é encerrada; o que estiver salvo na pasta fica, o que estiver só na memória se perde.</span></div>
+      <div class="field"><span class="lbl">Quando</span><div class="choice"><button data-act="req" data-k="when" data-v="asap" aria-pressed="${r.when === 'asap'}">Assim que possível</button><button data-act="req" data-k="when" data-v="at" aria-pressed="${r.when === 'at'}">Em um horário marcado</button></div>
+        ${r.when === 'at' ? `<input type="datetime-local" id="rq-at" value="${r.at}" style="max-width:260px">` : ''}</div>
+      ${note('Pedido = job do Slurm na partição ide: cpus_per_task, memória, time_limit e begin_time (horário marcado). Limites por pessoa vêm de Admin › Prioridades e limites (QoS).')}
+    </div>
+    <div class="stack">
+      <div class="card flat stack" style="gap:12px">
+        <h2>Resumo</h2>
+        <dl class="kv"><dt>Projeto</dt><dd>${P(r.project).name}</dd><dt>IDE</dt><dd>${IDES[r.ide][0]}</dd><dt>Computador</dt><dd>${r.cpu} CPUs · ${r.mem} GB</dd><dt>Duração</dt><dd>${r.hours} h</dd></dl>
+        <div class="banner ${e[2]}"><span><b>${e[0]}</b><br><span class="small">${e[1]}</span></span></div>
+        ${note('Previsão: o pedido é simulado no agendador antes do envio (start_time de um job de teste).')}
+        <button class="btn" data-act="request">${r.when === 'at' ? 'Agendar sessão' : 'Pedir sessão'}</button>
+      </div>
+      <div class="card stack" style="gap:10px"><h3>O que vem instalado</h3>
+        <div class="sw">${['R 4.5', 'Python 3.12', 'Node 24', 'Quarto', 'Git', 'gcc · gfortran · make', 'GDAL · PROJ', 'uv · pak · npm'].map((x) => `<span class="chip">${x}</span>`).join('')}</div>
+        <p class="small">Dentro da sessão você edita, executa, compila e instala bibliotecas, inclusive pelo terminal. Bibliotecas instaladas ficam na pasta do projeto para as próximas sessões.</p>
+        <p class="small">Fechar o navegador não encerra a sessão: o que estiver rodando continua até o fim do tempo pedido.</p>
+        <p class="small muted">O terminal só enxerga a pasta do projeto. A internet só alcança repositórios de pacotes e o GitHub.</p>
+      </div>
+    </div>
+  </div>`;
+}
+
+function viewIde() {
+  crumbs(['Scripts', 'Sessões de IDE', 'RStudio · Previsão de demanda']);
+  return `<a href="#sessoes" class="small" style="font-weight:700">← Sessões de IDE</a>
+  <div class="page-head" style="margin-top:8px"><div><h1>Dentro da sessão</h1><p class="muted">Ilustração do que a pessoa vê ao abrir o IDE (abre numa aba própria, fora do portal).</p></div></div>
+  <div class="ide" role="img" aria-label="Ilustração de um IDE com explorador de arquivos, editor e terminal">
+    <div class="top"><span class="left">● Sessão termina em 1 h 58 min</span><span>Previsão de demanda · 2 CPUs · 8 GB</span><span class="grow"></span><button type="button">Salvar e encerrar</button></div>
+    <div class="explorer">
+      <div class="d">▾ previsao-demanda</div><div class="d">&nbsp;&nbsp;▾ scripts</div><div class="on">&nbsp;&nbsp;&nbsp;&nbsp;modelo.R</div><div>&nbsp;&nbsp;&nbsp;&nbsp;features.R</div><div>&nbsp;&nbsp;&nbsp;&nbsp;renv.lock</div>
+      <div class="d">&nbsp;&nbsp;▸ dados</div><div class="d">&nbsp;&nbsp;▸ resultados</div><div class="d">&nbsp;&nbsp;▸ renv</div><div>&nbsp;&nbsp;README.md</div>
+    </div>
+    <div class="editor"><span class="k">library</span>(fable)
+<span class="k">library</span>(tsibble)
+
+estoque <- readr::<span class="f">read_csv</span>(<span class="s">"dados/estoque_nov.csv"</span>)
+
+<span class="c"># um modelo por produto, horizonte de 12 semanas</span>
+modelos <- estoque |>
+  <span class="f">as_tsibble</span>(key = produto, index = semana) |>
+  <span class="f">model</span>(ets = <span class="f">ETS</span>(unidades))
+
+modelos |> <span class="f">forecast</span>(h = <span class="s">"12 weeks"</span>) |>
+  readr::<span class="f">write_csv</span>(<span class="s">"resultados/previsao.csv"</span>)</div>
+    <div class="term" id="term"><span class="p">~/previsao-demanda $</span> git pull
+<span class="m">Already up to date.</span>
+<span class="p">~/previsao-demanda $</span> Rscript -e 'renv::install("fable")'
+<span class="m">✓ fable 0.4.1 instalado em renv/library</span>
+<span class="p">~/previsao-demanda $</span> cd /srv
+<span class="e">bash: cd: /srv: Permission denied</span>
+<span class="p">~/previsao-demanda $</span> curl https://exemplo.com
+<span class="e">curl: (56) acesso bloqueado: só repositórios de pacotes e GitHub</span>
+<span class="p">~/previsao-demanda $</span> <input id="term-in" aria-label="Terminal de demonstração" placeholder="experimente: ls, git status, Rscript modelo.R"></div>
+  </div>
+  ${note('Sessão em Apptainer sobre o slurmd: só a pasta do projeto montada, home = pasta do projeto, cgroup com os CPUs e a memória pedidos. Internet pelo egress-proxy com lista de domínios (Admin › Software e internet). Aviso de fim: tempo do job no Slurm. A sessão é o job: fechar a aba só desconecta o navegador, o processo continua até o time_limit (sem encerramento por ociosidade).')}
+  <div class="two" style="margin-top:16px">
+    <div class="card flat stack" style="gap:8px"><h3>Cinco minutos antes do fim</h3><p class="small">O IDE mostra um aviso para salvar. No limite, a sessão fecha; arquivos salvos ficam na pasta do projeto.</p></div>
+    <div class="card flat stack" style="gap:8px"><h3>Pode fechar a aba</h3><p class="small">Rode um script longo, feche o navegador e desligue o computador: a sessão continua no servidor até o fim do tempo pedido. Ao abrir de novo, os arquivos, as variáveis do console, o terminal e o que estiver rodando estão como você deixou. Se precisar de mais tempo, peça no portal.</p></div>
+  </div>`;
+}
+
+/* ---------- admin ---------- */
+const CLS = { alta: '<span class="chip" style="background:color-mix(in srgb,var(--secondary) 14%,transparent);color:var(--secondary)">alta</span>', normal: '<span class="chip pri">normal</span>', fundo: '<span class="chip info">fundo</span>', reserva: '<span class="chip warn">reserva</span>' };
+function admServer() {
+  crumbs(['Scripts', 'Administração', 'Servidor']);
+  const seg = (parts) => `<div class="seg-bar">${parts.map(([w, c, l]) => `<i class="${c}" style="width:${w}%" title="${l}"></i>`).join('')}</div>`;
+  const hours = (h) => (h / 24) * 100;
+  const tl = (label, blocks) => `<div class="tl-row"><span class="small" style="font-weight:700">${label}</span><div class="tl-track">${blocks.map(([a, b, c, t]) => `<b class="${c}" style="left:${hours(a)}%;width:${hours(b - a)}%">${t}</b>`).join('')}<span class="tl-now" style="left:${hours(11.7)}%"></span></div></div>`;
+  return `
+  <div class="page-head"><div><h1>Servidor</h1><p class="muted">Ocupação agora e o que está previsto para hoje.</p></div>
+    <div class="row"><span class="chip ok"><span class="dot"></span>Tudo funcionando</span><button class="btn ghost sm" data-act="drain">${S.drained ? 'Liberar novas sessões' : 'Pausar novas sessões'}</button></div></div>
+  ${S.drained ? '<div class="banner warn" style="margin-bottom:16px"><span><b>Novas sessões estão pausadas.</b> As abertas continuam até o fim do tempo; os pedidos esperam na fila. Use antes de uma manutenção.</span></div>' : ''}
+  <div class="grid">
+    <div class="card gauge"><h3>CPUs</h3><div class="stat"><span class="big num">22 <span class="muted" style="font-size:1rem">de 24</span></span></div>
+      ${seg([[33, 'c-user', 'Sessões'], [17, 'c-alta', 'Alta'], [33, 'c-ia', 'IA'], [8, 'c-res', 'Reserva']])}
+      <div class="legend"><span><i class="c-user"></i>Sessões 8</span><span><i class="c-alta"></i>Alta 4</span><span><i class="c-ia"></i>IA 8</span><span><i class="c-res"></i>Reserva 2</span></div></div>
+    <div class="card gauge"><h3>Memória</h3><div class="stat"><span class="big num">106 <span class="muted" style="font-size:1rem">de 110 GB</span></span></div>
+      ${seg([[15, 'c-user', 'Sessões'], [15, 'c-alta', 'Alta'], [64, 'c-ia', 'IA'], [2, 'c-res', 'Reserva']])}
+      <div class="legend"><span><i class="c-user"></i>16 GB</span><span><i class="c-alta"></i>16 GB</span><span><i class="c-ia"></i>IA 70 GB</span><span><i class="c-res"></i>2 GB</span></div></div>
+    <div class="card stack" style="gap:10px"><h3>Agora</h3><dl class="kv"><dt>Sessões abertas</dt><dd>5</dd><dt>Pedidos na fila</dt><dd>2</dd><dt>Agendadas hoje</dt><dd>3</dd><dt>Disco dos projetos</dt><dd>412 GB de 1,6 TB</dd></dl></div>
+  </div>
+  ${note('Ocupação: GET /slurm/v0.0.45/nodes/ e jobs por classe (qos). Saúde: ping/diag do slurmctld e do slurmdbd. Pausar = drenar o nó (POST /slurm/v0.0.45/node/{nome}). Disco: storage-gateway.')}
+  <div class="card" style="margin-top:16px"><h2>Hoje</h2><div class="timeline stack" style="gap:6px;margin-top:14px">
+    <div class="tl-scale"><span></span><div><span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>24h</span></div></div>
+    ${tl('Reservas', [[9, 14, 'c-res', 'Serviço de relatórios · 16 CPUs']])}
+    ${tl('Janela da IA', S.aiWindow ? [[2, 6, 'c-ia', 'garantida 2h–6h']] : [])}
+    ${tl('IA rodando', [[2, 6.3, 'c-ia', 'linkedinho'], [10.6, 11.7, 'c-ia', 'linkedinho']])}
+    ${tl('Sessões agendadas', [[14, 20, 'c-user', 'VS Code · 8 CPUs'], [8, 11, 'c-user', 'RStudio']])}
+  </div><div class="legend" style="margin-top:10px"><span><i style="background:var(--err)"></i>agora</span></div></div>`;
+}
+
+const QROWS = [
+  ['RStudio', 'Previsão de demanda', 'Davi', 'alta', 'run', 'Aberta há 1 h · termina 13h40', '2 CPUs · 8 GB'],
+  ['JupyterLab', 'Censo escolar', 'Elisa', 'normal', 'run', 'Aberta há 25 min · termina 15h55', '4 CPUs · 16 GB'],
+  ['VS Code', 'Painel de vendas regional', 'Bruno', 'normal', 'run', 'Aberta há 2 h · termina 12h30', '2 CPUs · 4 GB'],
+  ['Lote 311', 'linkedinho (serviço)', '—', 'fundo', 'run', '12 de 140 itens', 'IA'],
+  ['Relatórios', 'Serviço de relatórios', '—', 'reserva', 'run', 'Dentro da reserva até 14h', '16 CPUs'],
+  ['VS Code', 'Painel de vendas regional', 'Marina', 'normal', 'wait', 'Espera a reserva terminar', '8 CPUs · 32 GB'],
+  ['Lote 310', 'trem.API (serviço)', '—', 'fundo', 'pre', 'Interrompido às 11h02 · retoma do item 58 de 90', 'IA'],
+  ['JupyterLab', 'Pesquisa de satisfação 2026', 'Marina', 'normal', 'sched', 'Agendada para amanhã 08h', '4 CPUs · 16 GB']
+];
+function admQueue() {
+  crumbs(['Scripts', 'Administração', 'Fila completa']);
+  const st = { run: '<span class="chip info"><span class="dot pulse"></span>Em uso</span>', wait: '<span class="chip pri"><span class="dot"></span>Na fila</span>', pre: '<span class="chip warn"><span class="dot"></span>Devolvido à fila</span>', sched: '<span class="chip"><span class="dot"></span>Agendada</span>' };
+  return `
+  <div class="page-head"><div><h1>Fila completa</h1><p class="muted">Sessões, lotes de IA e reservas, de todas as pessoas e serviços, na ordem em que o servidor vai atender.</p></div>
+    <div class="row"><select aria-label="Filtrar por classe"><option>Todas as classes</option><option>alta</option><option>normal</option><option>fundo</option></select></div></div>
+  <div class="card"><div class="tbl-wrap"><table><thead><tr><th>O quê</th><th>Projeto ou serviço</th><th>Pessoa</th><th>Classe</th><th>Estado</th><th>Detalhe</th><th>Recursos</th><th></th></tr></thead><tbody>
+    ${QROWS.map((r) => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td>${CLS[r[3]]}</td><td>${st[r[4]]}</td><td class="small">${r[5]}</td><td class="small">${r[6]}</td>
+      <td><div class="row" style="flex-wrap:nowrap;gap:4px">${r[3] === 'reserva' ? '' : `<select aria-label="Classe de ${r[0]}" class="small"><option>mudar classe…</option><option>alta</option><option>normal</option><option>fundo</option></select>`}${r[4] === 'run' && r[3] !== 'fundo' && r[3] !== 'reserva' ? '<button class="btn text sm">+1 h</button>' : ''}<button class="btn text sm" style="color:var(--err)">Encerrar</button></div></td></tr>`).join('')}
+  </tbody></table></div>
+  ${note('GET /slurm/v0.0.45/jobs/ com token de operador; classe = qos; mais tempo = time_limit; encerrar = DELETE /slurm/v0.0.45/job/{id}. O admin vê quem usa o quê, nunca o conteúdo da sessão.')}</div>`;
+}
+
+function admLimits() {
+  crumbs(['Scripts', 'Administração', 'Prioridades e limites']);
+  const cls = [['alta', 'Projetos com prazo, definidos aqui', 'Interrompe a IA'], ['normal', 'Sessões das pessoas', 'Interrompe a IA'], ['fundo', 'Lotes de IA', 'Não interrompe ninguém']];
+  return `
+  <div class="page-head"><div><h1>Prioridades e limites</h1><p class="muted">Quem passa na frente, quanto da máquina cada classe ocupa e o tamanho máximo de uma sessão.</p></div></div>
+  <div class="two">
+    <div class="card stack"><h2>Classes</h2>
+      ${cls.map(([k, d, pre]) => `<div class="stack" style="gap:6px"><div class="row" style="justify-content:space-between">${CLS[k]}<span class="small muted">${pre}</span></div><span class="small">${d}</span>
+        <label class="row small" for="lim-${k}" style="gap:10px">Pode ocupar até <input type="range" id="lim-${k}" min="10" max="100" step="5" value="${S.classes[k]}" data-act="lim" data-k="${k}" style="flex:1;min-width:120px"> <b class="num" id="limv-${k}">${S.classes[k]}%</b></label></div>`).join('<hr style="border:0;border-top:1px solid var(--line);width:100%;margin:0">')}
+      ${note('Classes = QoS no slurmdbd (POST /slurmdb/v0.0.45/qos/): Priority, Preempt, GrpTRES e GraceTime.')}
+    </div>
+    <div class="stack">
+      <div class="card stack"><h2>Limites de uma sessão</h2>
+        <div class="tbl-wrap"><table><tbody>
+          <tr><td>CPUs por sessão</td><td><input type="number" value="16" aria-label="CPUs por sessão" style="width:90px"></td></tr>
+          <tr><td>Memória por sessão</td><td><input type="number" value="64" aria-label="Memória por sessão" style="width:90px"> GB</td></tr>
+          <tr><td>Duração máxima</td><td><input type="number" value="12" aria-label="Duração máxima" style="width:90px"> h</td></tr>
+          <tr><td>Sessões ao mesmo tempo, por pessoa</td><td><input type="number" value="2" aria-label="Sessões por pessoa" style="width:90px"></td></tr>
+          <tr><td>Agendar com antecedência de até</td><td><input type="number" value="7" aria-label="Antecedência máxima" style="width:90px"> dias</td></tr>
+        </tbody></table></div>
+        <button class="btn" style="align-self:flex-start">Salvar</button>
+        ${note('QoS normal: MaxTRESPerJob, MaxWall, MaxJobsPerUser. Antecedência validada pela scripts-api.')}</div>
+      <div class="card stack"><div class="row" style="justify-content:space-between"><h2>Janela garantida da IA</h2><span class="switch"><input type="checkbox" id="ai-window" ${S.aiWindow ? 'checked' : ''} data-act="aiwin" aria-label="Janela garantida da IA"><span></span></span></div>
+        <div class="row"><label class="small" for="w-from">Das</label><input type="time" id="w-from" value="02:00"><label class="small" for="w-to">às</label><input type="time" id="w-to" value="06:00"></div>
+        ${note('Reserva recorrente diária via POST /slurm/v0.0.45/reservation.')}</div>
+      <div class="card stack"><h2>Projetos com classe alta</h2>
+        <div class="tbl-wrap"><table><tbody><tr><td><b>Previsão de demanda</b><div class="small muted">até sexta, 28/11</div></td><td>${CLS.alta}</td><td><button class="btn text sm">Voltar a normal</button></td></tr></tbody></table></div>
+        <div class="row"><select aria-label="Projeto"><option>Escolher projeto…</option><option>Painel de vendas regional</option><option>Pesquisa de satisfação 2026</option></select><input type="text" aria-label="Até" value="até 05/12" style="width:120px"><button class="btn sm">Dar prioridade alta</button></div>
+        ${note('Classe padrão da conta do projeto no Slurm (associations). A data de volta fica no scripts-db.')}</div>
+    </div>
+  </div>`;
+}
+
+function admReservations() {
+  crumbs(['Scripts', 'Administração', 'Reservas']);
+  const days = ['seg 24', 'ter 25', 'qua 26', 'qui 27', 'sex 28', 'sáb 29', 'dom 30'];
+  const ev = { 0: [[2, 6, 'c-ia', 'IA'], [9, 14, 'c-res', 'Relatórios · 16 CPUs']], 1: [[2, 6, 'c-ia', 'IA']], 2: [[2, 6, 'c-ia', 'IA'], [13, 17, 'c-res', 'Painel BI · 8 CPUs']], 3: [[2, 6, 'c-ia', 'IA']], 4: [[2, 6, 'c-ia', 'IA'], [8, 12, 'c-res', 'Relatórios · 16 CPUs']], 5: [[2, 6, 'c-ia', 'IA']], 6: [[2, 6, 'c-ia', 'IA']] };
+  const rowH = 22, step = 2, hrs = []; for (let h = 0; h < 24; h += step) hrs.push(h);
+  const cal = `<div class="cal"><div class="h"></div>${days.map((d, i) => `<div class="h ${i === 0 ? 'today' : ''}">${d}</div>`).join('')}
+    <div style="grid-row:span 12">${hrs.map((h) => `<div class="hr">${h}h</div>`).join('')}</div>
+    ${days.map((d, i) => `<div class="day" style="grid-row:span 12;height:${hrs.length * rowH}px">${(ev[i] || []).map(([a, b, c, t]) => `<div class="ev2 ${c}" style="top:${(a / step) * rowH}px;height:${((b - a) / step) * rowH - 2}px">${t}</div>`).join('')}</div>`).join('')}</div>`;
+  return `
+  <div class="page-head"><div><h1>Reservas</h1><p class="muted">Janelas em que um serviço externo tem parte do servidor garantida.</p></div></div>
+  <div class="side-main">
+    <div class="card"><div class="row" style="justify-content:space-between"><h2>Semana de 24/11</h2><div class="legend"><span><i class="c-res"></i>Serviço externo</span><span><i class="c-ia"></i>Janela da IA</span></div></div>
+      <div class="tbl-wrap" style="margin-top:12px">${cal}</div>${note('GET /slurm/v0.0.45/reservations/ + clientes e cotas do scripts-db.')}</div>
+    <div class="card flat stack"><h2>Nova reserva</h2>
+      <label class="small" for="rs-c">Serviço</label><select id="rs-c"><option>Serviço de relatórios</option><option>Painel BI</option></select>
+      <label class="small" for="rs-a">Início</label><input type="datetime-local" id="rs-a" value="2026-11-27T13:00">
+      <label class="small" for="rs-b">Fim</label><input type="datetime-local" id="rs-b" value="2026-11-27T18:00">
+      <label class="small" for="rs-n">CPUs</label><input type="number" id="rs-n" value="20">
+      <div class="banner err small"><span><b>Não cabe:</b> 20 CPUs deixam só 4 para as sessões; o mínimo é 8. Use até 16 CPUs.</span></div>
+      <div class="banner warn small"><span>2 sessões agendadas nesse horário seriam adiadas.</span></div>
+      <button class="btn" disabled>Reservar</button>
+      ${note('Validações da scripts-api (cota, antecedência, duração, conflitos com sessões agendadas, folga mínima) antes de POST /slurm/v0.0.45/reservation.')}</div>
+  </div>`;
+}
+
+function admClients() {
+  crumbs(['Scripts', 'Administração', 'Serviços externos']);
+  const rows = [['Serviço de relatórios', 'normal', '16 h/sem', '9 h usadas', '16 CPUs'], ['Painel BI', 'normal', '8 h/sem', '4 h usadas', '8 CPUs'], ['linkedinho', 'fundo', 'IA: 30 min/lote', '6 lotes hoje', '—'], ['trem.API', 'fundo', 'IA: 20 min/lote', '2 lotes hoje', '—']];
+  return `
+  <div class="page-head"><div><h1>Serviços externos</h1><p class="muted">Sistemas que reservam janelas e pedem lotes de IA pela API. A conta de cada um é criada no authentik; aqui ficam as cotas e o que podem fazer.</p></div><button class="btn">Vincular serviço do authentik</button></div>
+  <div class="card"><div class="tbl-wrap"><table><thead><tr><th>Serviço</th><th>Classe</th><th>Cota</th><th>Uso nesta semana</th><th>Reserva máxima</th><th>Avisos automáticos</th><th></th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td><b>${r[0]}</b></td><td>${CLS[r[1]]}</td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td><td><span class="chip ok">ligados</span></td><td><button class="btn text sm">Editar</button><button class="btn text sm" style="color:var(--err)">Suspender</button></td></tr>`).join('')}
+  </tbody></table></div>
+  ${note('Login do serviço: client credentials no authentik. Conta e classe no Slurm (slurmdb accounts/associations); cotas, endereço dos avisos (webhooks assinados) e permissões no scripts-db.')}</div>`;
+}
+
+function admAI() {
+  crumbs(['Scripts', 'Administração', 'IA em lotes']);
+  const rows = [['311', 'linkedinho', 'run', 12, 140, '6 de 30 min', 0], ['310', 'trem.API', 'pre', 58, 90, '14 de 20 min', 1], ['309', 'linkedinho', 'ok', 140, 140, '27 de 30 min', 0], ['308', 'linkedinho', 'part', 96, 120, '30 de 30 min', 2]];
+  const st = { run: '<span class="chip info"><span class="dot pulse"></span>Processando</span>', pre: '<span class="chip warn">Interrompido · volta na fila</span>', ok: '<span class="chip ok">Concluído</span>', part: '<span class="chip warn">Tempo esgotado · 24 sem resposta</span>' };
+  return `
+  <div class="page-head"><div><h1>IA em lotes</h1><p class="muted">Pedidos de serviços processados pelo modelo quando há espaço no servidor.</p></div></div>
+  <div class="grid" style="margin-bottom:16px">
+    <div class="card stat"><span class="small muted">Modelo</span><span class="big" style="font-size:1.2rem">gpt-oss-120b</span><span class="small muted">~80 GB · carga de 3,5 a 6 min</span></div>
+    <div class="card stat"><span class="small muted">Hoje</span><span class="big num">8 lotes</span><span class="small muted">612 itens · 3 interrupções</span></div>
+    <div class="card stat"><span class="small muted">Tempo de carga perdido</span><span class="big num">14 min</span><span class="small muted">por interrupções hoje</span></div>
+  </div>
+  <div class="card"><div class="tbl-wrap"><table><thead><tr><th>Lote</th><th>Serviço</th><th>Estado</th><th>Itens</th><th>Tempo de IA</th><th>Interrupções</th><th></th></tr></thead><tbody>
+    ${rows.map(([id, s, k, a, b, t, i]) => `<tr><td><b>${id}</b></td><td>${s}</td><td>${st[k]}</td><td style="min-width:140px"><div class="bar ${k === 'ok' ? 'ok' : 'info'}"><i style="width:${Math.round(a / b * 100)}%"></i></div><span class="small num">${a} de ${b}</span></td><td class="num">${t}</td><td class="num">${i}</td><td>${k === 'run' || k === 'pre' ? '<button class="btn text sm" style="color:var(--err)">Cancelar</button>' : ''}</td></tr>`).join('')}
+  </tbody></table></div>
+  ${note('Lote = job na partição llm, classe fundo. Interrupções: preempção REQUEUE contada pela scripts-api.')}</div>`;
+}
+
+function admProjects() {
+  crumbs(['Scripts', 'Administração', 'Projetos e retenção']);
+  const rows = [['Painel de vendas regional', 'Equipe · 4', '1,8 GB', '20 GB', 'hoje', 30, 'normal'], ['Previsão de demanda', 'Equipe · 3', '5,2 GB', '50 GB', 'há 26 dias', 4, 'alta'], ['Pesquisa de satisfação 2026', 'Individual', '240 MB', '20 GB', 'há 6 dias', 24, 'normal'], ['Censo escolar', 'Equipe · 6', '38 GB', '50 GB', 'há 29 dias', 1, 'normal']];
+  return `
+  <div class="page-head"><div><h1>Projetos e retenção</h1><p class="muted">Projetos sem uso por 30 dias são apagados, com as chaves e os backups. As pessoas recebem aviso 7 dias antes.</p></div></div>
+  <div class="card"><div class="tbl-wrap"><table><thead><tr><th>Projeto</th><th>Tipo</th><th>Disco</th><th>Cota</th><th>Último uso</th><th>Apagado em</th><th>Classe</th><th></th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td class="num">${r[2]}</td><td><select aria-label="Cota de ${r[0]}"><option ${r[3] === '20 GB' ? 'selected' : ''}>20 GB</option><option ${r[3] === '50 GB' ? 'selected' : ''}>50 GB</option><option>200 GB</option></select></td><td>${r[4]}</td><td>${r[5] <= 7 ? `<span class="chip warn">${r[5]} ${r[5] === 1 ? 'dia' : 'dias'}</span>` : `${r[5]} dias`}</td><td>${CLS[r[6]]}</td><td><button class="btn text sm">Estender 30 dias</button></td></tr>`).join('')}
+  </tbody></table></div>
+  ${note('Retenção e cota: scripts-db + cota do sistema de arquivos. Disco: storage-gateway. Apagar destrói a chave do projeto no OpenBao, o que torna os backups ilegíveis. Membros são geridos no authentik; o admin não vê o conteúdo dos projetos.')}</div>`;
+}
+
+function admSoftware() {
+  crumbs(['Scripts', 'Administração', 'Software e internet']);
+  return `
+  <div class="page-head"><div><h1>Software e internet</h1><p class="muted">O que vem instalado nas sessões e até onde a internet delas alcança.</p></div></div>
+  <div class="side-main">
+    <div class="card"><h2>Imagens das sessões</h2><div class="tbl-wrap" style="margin-top:8px"><table><thead><tr><th>IDE</th><th>Versão em uso</th><th>Inclui</th><th>Nova versão</th></tr></thead><tbody>
+      <tr><td><b>RStudio</b></td><td>2026.11 · R 4.5.2</td><td class="small">Quarto, Git, gcc/gfortran, GDAL/PROJ, pak</td><td><span class="chip ok">em dia</span></td></tr>
+      <tr><td><b>JupyterLab</b></td><td>4.5 · Python 3.12</td><td class="small">IRkernel, Git, uv, gcc</td><td><button class="btn ghost sm">Publicar 4.6</button></td></tr>
+      <tr><td><b>VS Code</b></td><td>code-server 4.106</td><td class="small">R, Python, Node 24, Git, gcc, Quarto</td><td><span class="chip ok">em dia</span></td></tr>
+    </tbody></table></div>
+    <p class="small muted" style="margin-top:10px">Uma versão nova vale para as próximas sessões. As abertas continuam na versão em que começaram.</p>
+    ${note('Imagens OCI publicadas no GHCR pelo CI do serverScripts e convertidas em .sif no slurmd.')}</div>
+    <div class="card flat stack"><h2>Internet das sessões</h2><p class="small">As sessões só alcançam estes endereços. Todo o resto é bloqueado.</p>
+      <div class="stack" style="gap:6px">${[['cloud.r-project.org', 'pacotes R'], ['packagemanager.posit.co', 'pacotes R'], ['pypi.org · files.pythonhosted.org', 'pacotes Python'], ['registry.npmjs.org', 'pacotes Node'], ['github.com', 'Git']].map(([d, w]) => `<div class="row" style="justify-content:space-between"><span><span class="mono">${d}</span> <span class="small muted">${w}</span></span><button class="btn text sm">Remover</button></div>`).join('')}</div>
+      <div class="row"><input type="text" placeholder="novo domínio" aria-label="Novo domínio"><button class="btn sm">Adicionar</button></div>
+      <div class="banner warn small"><span>Com <span class="mono">github.com</span> liberado, um <span class="mono">git push</span> consegue tirar dados do servidor. Cada push fica na auditoria.</span></div>
+      ${note('Lista do egress-proxy (Squid). Pushes registrados pelo proxy (domínio, tamanho, pessoa).')}</div>
+  </div>`;
+}
+
+function admAudit() {
+  crumbs(['Scripts', 'Administração', 'Auditoria']);
+  const ev = [['11:42', 'Marina', 'Pediu sessão', 'Painel de vendas regional', 'VS Code · 8 CPUs · 32 GB · 6 h'], ['11:20', 'Davi', 'git push', 'Previsão de demanda', 'repositório vinculado · 2 commits · 3 arquivos · 14 KB'], ['11:02', 'plataforma', 'Interrompeu lote de IA', 'trem.API', 'Lote 310 por sessão alta'], ['10:12', 'Carla', 'Enviou arquivo', 'Painel de vendas regional', '1 arquivo · 128 MB · sha256 9f2c…'], ['10:05', 'Bruno', 'Abriu sessão', 'Painel de vendas regional', 'VS Code · 2 CPUs · 4 GB'], ['09:00', 'Serviço de relatórios', 'Iniciou reserva', '—', '16 CPUs até 14h'], ['08:47', 'admin', 'Mudou classe', 'Previsão de demanda', 'normal → alta até 28/11'], ['ontem 18:30', 'Marina', 'Apagou arquivo', 'Painel de vendas regional', '1 arquivo · 4 MB'], ['ontem 03:00', 'plataforma', 'Apagou projeto expirado', 'Teste antigo', 'chave descartada']];
+  return `
+  <div class="page-head"><div><h1>Auditoria</h1><p class="muted">Quem fez o quê nos projetos, sem nomes nem conteúdo de arquivos. Os registros não podem ser alterados nem apagados.</p></div>
+    <div class="row"><input type="search" placeholder="Filtrar por pessoa, projeto ou ação" aria-label="Filtrar auditoria"><button class="btn ghost sm">Exportar CSV</button></div></div>
+  <div class="card"><div class="tbl-wrap"><table><thead><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Projeto ou serviço</th><th>Detalhe</th></tr></thead><tbody>
+    ${ev.map((r) => `<tr><td class="num" style="white-space:nowrap">${r[0]}</td><td>${r[1]}</td><td><b>${r[2]}</b></td><td>${r[3]}</td><td class="small">${r[4]}</td></tr>`).join('')}
+  </tbody></table></div>
+  ${note('audit_events no scripts-db (só inserção) + registros do egress-proxy. Logins e MFA ficam no authentik.')}</div>`;
+}
+
+/* ---------- interactions ---------- */
+function toast(t) { const el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); el.textContent = t; document.body.appendChild(el); setTimeout(() => el.remove(), 2800); }
+function list() { return FS[S.project][S.path] || (FS[S.project][S.path] = []); }
+
+document.addEventListener('click', (e) => {
+  const roleBtn = e.target.closest('[data-role]');
+  if (roleBtn) { S.role = roleBtn.dataset.role; document.querySelectorAll('[data-role]').forEach((b) => b.setAttribute('aria-pressed', b === roleBtn)); document.getElementById('avatar').textContent = S.role === 'admin' ? 'A' : 'M'; go(S.role === 'admin' ? 'adm-servidor' : 'arquivos'); return; }
+  const a = e.target.closest('[data-act]'); if (!a) return;
+  const act = a.dataset.act, f = a.dataset.f;
+  const name = f ? f.split('/').pop() : '';
+  if (act === 'cd') { S.path = a.dataset.p; S.renaming = S.confirmDel = null; render(); }
+  else if (act === 'rn') { S.renaming = f; S.confirmDel = null; render(); const i = document.getElementById('rn-input'); if (i) { i.focus(); i.select(); } }
+  else if (act === 'rn-cancel') { S.renaming = null; render(); }
+  else if (act === 'rn-ok') { const v = document.getElementById('rn-input').value.trim(); const it = list().find((x) => x[0] === name); if (v && it) { it[0] = v; it[3] = 'agora'; it[4] = 'você'; } S.renaming = null; render(); toast(`Renomeado para ${v}`); }
+  else if (act === 'del') { S.confirmDel = f; S.renaming = null; render(); }
+  else if (act === 'del-cancel') { S.confirmDel = null; render(); }
+  else if (act === 'del-ok') { const l = list(); l.splice(l.findIndex((x) => x[0] === name), 1); S.confirmDel = null; render(); toast(`${name} apagado`); }
+  else if (act === 'mv') { toast('Mover: escolha a pasta de destino'); }
+  else if (act === 'mkdir') { const l = list(); let n = 'nova pasta', k = 2; while (l.find((x) => x[0] === n)) n = `nova pasta ${k++}`; l.unshift([n, 'dir', '', 'agora', 'você']); S.renaming = (S.path ? S.path + '/' : '') + n; render(); const i = document.getElementById('rn-input'); if (i) { i.focus(); i.select(); } }
+  else if (act === 'pause-up') { const u = S.uploads[+a.dataset.i]; u.paused = !u.paused; render(); }
+  else if (act === 'req') { const k = a.dataset.k, v = a.dataset.v; S.req[k] = isNaN(+v) ? v : +v; render(); }
+  else if (act === 'request') {
+    const r = S.req, e2 = estimate();
+    S.sessions.push(r.when === 'at' ? { id: 's' + Date.now(), project: P(r.project).name, ide: IDES[r.ide][0], cpu: r.cpu, mem: r.mem, hours: r.hours, state: 'scheduled', start: e2[1].replace('começa em ', '') }
+      : e2[2] === 'ok' ? { id: 's' + Date.now(), project: P(r.project).name, ide: IDES[r.ide][0], cpu: r.cpu, mem: r.mem, hours: r.hours, state: 'running', left: r.hours * 60, total: r.hours * 60 }
+      : { id: 's' + Date.now(), project: P(r.project).name, ide: IDES[r.ide][0], cpu: r.cpu, mem: r.mem, hours: r.hours, state: 'queued', pos: 3, eta: e2[0].toLowerCase(), why: e2[1].charAt(0).toUpperCase() + e2[1].slice(1) });
+    go('sessoes'); toast(e2[2] === 'ok' && r.when !== 'at' ? 'Sessão pronta. Abra quando quiser.' : 'Pedido na fila. Avisamos quando estiver pronto.');
+  }
+  else if (act === 'end') { S.sessions = S.sessions.filter((s) => s.id !== a.dataset.id); render(); toast('Sessão encerrada. Os arquivos salvos ficam na pasta do projeto.'); }
+  else if (act === 'extend') { const s = S.sessions.find((x) => x.state === 'running'); if (s) { s.left += 60; s.total += 60; } render(); toast('Mais 1 h aceita: havia espaço no servidor'); }
+  else if (act === 'shrink') { const s = S.sessions.find((x) => x.state === 'queued'); if (s) { Object.assign(s, { cpu: 4, mem: 16, state: 'running', left: s.hours * 60, total: s.hours * 60 }); } render(); toast('Sessão pronta com 4 CPUs e 16 GB'); }
+  else if (act === 'drain') { S.drained = !S.drained; render(); }
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'proj-sel') { S.project = e.target.value; S.path = ''; if (!FS[S.project]) FS[S.project] = { '': [['scripts', 'dir', '', 'há 6 dias', 'você'], ['dados', 'dir', '', 'há 6 dias', 'você']], scripts: [], dados: [] }; render(); }
+  if (e.target.id === 'rq-proj') { S.req.project = e.target.value; render(); }
+  if (e.target.id === 'rq-at') { S.req.at = e.target.value; render(); }
+});
+document.addEventListener('input', (e) => {
+  if (e.target.dataset.act === 'lim') { S.classes[e.target.dataset.k] = +e.target.value; document.getElementById('limv-' + e.target.dataset.k).textContent = e.target.value + '%'; }
+  if (e.target.dataset.act === 'aiwin') { S.aiWindow = e.target.checked; }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'rn-input' && e.key === 'Enter') document.querySelector('[data-act="rn-ok"]')?.click();
+  if (e.target.id === 'rn-input' && e.key === 'Escape') { S.renaming = null; render(); }
+  if (e.target.id === 'term-in' && e.key === 'Enter') {
+    const cmd = e.target.value.trim(); if (!cmd) return;
+    const out = { ls: 'README.md  dados  renv  renv.lock  resultados  scripts', 'git status': 'On branch main\nChanges not staged for commit:\n  modified:   scripts/modelo.R', 'Rscript modelo.R': 'Rscript: arquivo não encontrado. Tente: Rscript scripts/modelo.R', 'Rscript scripts/modelo.R': '[1] 1.842 séries ajustadas\nprevisão gravada em resultados/previsao.csv', pwd: '/home/previsao-demanda' }[cmd] ?? `${cmd.split(' ')[0]}: demonstração — experimente ls, pwd, git status, Rscript scripts/modelo.R`;
+    const term = document.getElementById('term'); const line = e.target.parentNode;
+    const div = document.createElement('span'); div.innerHTML = `${esc(cmd)}\n<span class="m">${esc(out)}</span>\n<span class="p">~/previsao-demanda $</span> `;
+    term.insertBefore(div, e.target); e.target.value = ''; term.scrollTop = term.scrollHeight; void line;
+  }
+});
+document.getElementById('notes-toggle').addEventListener('change', (e) => document.body.classList.toggle('notes', e.target.checked));
+document.getElementById('menubtn').addEventListener('click', () => document.getElementById('side').classList.add('open'));
+document.getElementById('side').addEventListener('click', (e) => { if (e.target.id === 'side') e.target.classList.remove('open'); });
+
+function addFiles(files) {
+  const p = P(S.project);
+  for (const f of files) S.uploads.push({ name: f.name, size: f.size, dest: S.path || p.name, path: S.path, p: 0, paused: false, done: false });
+  render();
+}
+function after(r) {
+  const drop = document.getElementById('drop');
+  if (drop) {
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); addFiles(e.dataTransfer.files); });
+    document.getElementById('file-in').addEventListener('change', (e) => addFiles(e.target.files));
+    if (!S.uploads.length) S.uploads.push({ name: 'estoque_novembro.csv', dest: 'dados', path: 'dados', p: 64, paused: false, done: false, seed: true });
+  }
+}
+
+setInterval(() => {
+  const r = route();
+  S.uploads.forEach((u) => {
+    if (u.done || u.paused) return;
+    u.p = Math.min(100, u.p + 4);
+    if (u.p === 100) {
+      u.done = true;
+      const kb = u.size ? (u.size > 1048576 ? (u.size / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(u.size / 1024)) + ' KB') : '92 MB';
+      const l = FS[S.project][u.path] || (FS[S.project][u.path] = []);
+      if (!l.find((x) => x[0] === u.name)) l.push([u.name, (u.name.split('.').pop() || 'arq').toLowerCase(), kb, 'agora', 'você']);
+      if (r === 'arquivos') render();
+    } else if (r === 'arquivos') {
+      const i = S.uploads.indexOf(u), el = document.querySelectorAll('.up')[i];
+      if (el) { el.querySelector('.bar i').style.width = u.p + '%'; const s = el.querySelector('.small.muted.num'); if (s) s.textContent = `${u.p}% · 18 MB/s`; }
+    }
+  });
+}, 1000);
+setInterval(() => {
+  S.sessions.forEach((s) => { if (s.state === 'running' && s.left > 0) { s.left--; const el = document.getElementById('left-' + s.id); if (el) el.textContent = `Termina em ${Math.floor(s.left / 60)} h ${String(s.left % 60).padStart(2, '0')} min. Antes disso, salve o trabalho: a sessão é encerrada no limite.`; } });
+}, 60000);
+
+window.addEventListener('hashchange', () => { render(); window.scrollTo({ top: 0 }); });
+render();
+</script>
