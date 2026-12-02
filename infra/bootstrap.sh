@@ -103,13 +103,21 @@ getent group exec-secrets >/dev/null || groupadd --system --gid 9990 exec-secret
 
 if mountpoint -q "$EXEC_ROOT"; then
   step "layout of $EXEC_ROOT"
-  for dir in projects mnt prep-logs activity llm slurm-logs images models llm db/mariadb openbao \
+  for dir in projects mnt prep-logs activity llm slurm-logs images models llm db/mariadb \
              git-mirrors pkg-cache; do
     install -d -m 0755 "$EXEC_ROOT/$dir"
   done
   # The scripts-db runs as postgres (70) from the start (deploy/compose.yml).
   install -d -o 70 -g 70 -m 0700 "$EXEC_ROOT/db/postgres"
   install -d -m 0700 "$EXEC_ROOT/secrets"
+  # OpenBao's image runs as openbao (100:1000) and tries to chown its data folder, which it cannot,
+  # whenever the folder is someone else's (first start on the VM, 2026-12-02: "chown:
+  # /openbao/file: Operation not permitted" in a restart loop).
+  install -d -o 100 -g 1000 -m 0700 "$EXEC_ROOT/openbao"
+  # Written by infra/openbao-setup.sh, which needs the stack up; until then an empty file, or
+  # Compose refuses to create the scripts-api ("bind source path does not exist").
+  [ -e "$EXEC_ROOT/secrets/openbao_secret_id" ] \
+    || install -m 0440 -o root -g 9990 /dev/null "$EXEC_ROOT/secrets/openbao_secret_id"
   # The edge's certificates and state, owned by its image's user (images/caddy).
   install -d -o 996 -g 996 -m 0700 "$EXEC_ROOT/caddy" "$EXEC_ROOT/caddy/data" "$EXEC_ROOT/caddy/config"
 else
