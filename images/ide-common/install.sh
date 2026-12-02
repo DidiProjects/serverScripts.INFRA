@@ -6,7 +6,8 @@ here=$(dirname "$0")
 
 python3 -m venv /opt/ide
 /opt/ide/bin/pip install --no-cache-dir -r "$here/requirements.txt" "$@"
-install -m 644 "$here/exec_guard.py" "$(/opt/ide/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')/"
+purelib=$(/opt/ide/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+install -m 644 "$here/exec_guard.py" "$here/exec_checkpoints.py" "$purelib/"
 install -D -m 644 "$here/jupyter_server_config.py" /etc/jupyter/jupyter_server_config.py
 cat "$here/notice.bashrc" "$here/libs.bashrc" >>/etc/bash.bashrc
 # Packages a project installs live in it, under ~/.libs (plan 5.3); exec-prep installs a

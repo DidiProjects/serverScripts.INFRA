@@ -221,7 +221,14 @@ Todas:
 - com o tempo de CPU medido de fora: a cada 30 s o `slurmd`, como root, grava o `usage_usec` do
   cgroup de cada job em `/srv/exec/activity/<job>.json` (`session-activity.sh`), que a
   `scripts-api` lê só leitura para a inatividade; a sessão não alcança essa pasta;
-- bibliotecas instaladas em `~/.libs/<runtime>` (pasta do projeto), não na imagem.
+- bibliotecas instaladas em `~/.libs/<runtime>` (na pasta `.ide` do projeto), não na imagem;
+- com os arquivos do próprio IDE fora da vista: a home da sessão é a pasta `.ide` do projeto
+  (`/home/<projeto>/.ide`), e o IDE abre na raiz do projeto (`EXEC_PROJECT_DIR`). Caches,
+  configurações, extensões, histórico do terminal, a biblioteca `.libs` e as cópias de segurança
+  dos notebooks (`exec_checkpoints`, em vez de um `.ipynb_checkpoints` em cada pasta) ficam em
+  `.ide`: criptografados com o projeto, guardados entre sessões, e o portal não mostra a pasta.
+  Na raiz fica só o que a pessoa fez (antes, cada IDE espalhava `.cache`, `.config`, `.jupyter`,
+  `.local`, `.vscode-oss-shared`... ali).
 
 **Download desligado (roadmap 2.5).** O que cada IDE permite fechar, e o que fica:
 
@@ -236,7 +243,7 @@ Fica aberto, por natureza: o que aparece na tela (copiar, imprimir, *print scree
 conteúdo do Jupyter, pela qual os editores leem os arquivos. Por isso só membros do projeto abrem
 sessões. Envio de arquivos (upload) continua liberado.
 
-### Biblioteca do projeto (`~/.libs`)
+### Biblioteca do projeto (`~/.libs`, em `.ide/.libs`)
 O que um projeto instala fica nele, para as próximas sessões, nunca na imagem (só leitura):
 - **Python:** venv em `~/.libs/python/<versão>`, criado no primeiro uso (`project-venv`); o
   terminal o ativa (`libs.bashrc`) e o JupyterLab só oferece o kernel "Python (projeto)", que
