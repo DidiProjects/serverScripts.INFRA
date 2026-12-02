@@ -40,7 +40,7 @@ x-scripts: &scripts
     AUTHENTIK_ISSUER: ${AUTHENTIK_ISSUER:?}
     SCRIPTS_AUDIENCE: ${SCRIPTS_AUDIENCE:-trem}
     SERVICES_ISSUER: ${SERVICES_ISSUER:-}
-    AUTHENTIK_API_URL: ${AUTHENTIK_API_URL:?}
+    AUTHENTIK_API_URL: ${AUTHENTIK_URL:?}
     AUTHENTIK_API_TOKEN_FILE: /run/secrets/authentik_api_token
     SESSION_MEMORY_MB_PER_CPU: ${SESSION_MEMORY_MB_PER_CPU:?NODE_MEMORY_MB / NODE_CPUS}
     SLURMRESTD_URL: http://slurmrestd:6820
@@ -257,6 +257,34 @@ services:
       - sss_pipes:/var/lib/sss/pipes
       - sss_mc:/var/lib/sss/mc
     networks: [control_net]
+    depends_on: [ldap-outpost]
+
+  # authentik's LDAP outpost: the directory sssd reads (people and project groups), served from
+  # authentik's provider (trem.AUTH, blueprints/serverscripts.yaml). Same version as authentik
+  # (trem.AUTH compose.yml). Its token reaches it only as the environment of its own process.
+  ldap-outpost:
+    image: ghcr.io/goauthentik/ldap:2026.8.6@sha256:aa296faa28d2ac35bc46e2b92d8a94ffeed557ecf8cd213113cecbc46d85d47e
+    profiles: [control, compute]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    group_add: ["9990"]
+    secrets: [ldap_outpost_token]
+    entrypoint: [sh, -c]
+    command:
+      - >-
+        AUTHENTIK_TOKEN=$$(cat /run/secrets/ldap_outpost_token);
+        export AUTHENTIK_TOKEN;
+        exec /ldap
+    environment:
+      AUTHENTIK_HOST: ${AUTHENTIK_URL:?}
+      AUTHENTIK_INSECURE: "false"
+    networks:
+      control_net:
+        aliases: [ldap-outpost]
+      egress_net: {}
 
   # One-shot at every start: cluster and classes (QoS) in accounting, idempotent.
   slurm-setup:
@@ -294,12 +322,19 @@ services:
     profiles: [ide]
     command: [client, jupyterhub, -f, /etc/jupyterhub/jupyterhub_config.py]
     hostname: jupyterhub
-    secrets: [munge_key, hub_api_token]
+    secrets: [munge_key, hub_api_token, hub_oidc_secret]
     environment:
       NODE_CPUS: ${NODE_CPUS:?}
       NODE_MEMORY_MB: ${NODE_MEMORY_MB:?}
       HUB_AUTHENTICATOR: ${HUB_AUTHENTICATOR:-oidc}
       HUB_JOB_OUTPUT: ${HUB_JOB_OUTPUT:-/dev/null}
+      # The hub's own confidential client in authentik (trem.AUTH, blueprints/serverscripts.yaml);
+      # the person arrives already logged in to authentik from the trem, so no second password.
+      OIDC_CLIENT_ID: ${HUB_OIDC_CLIENT_ID:-serverscripts-hub}
+      OIDC_CALLBACK_URL: https://${PUBLIC_HOST:?}:${PUBLIC_PORT:?}/hub/oauth_callback
+      OIDC_AUTHORIZE_URL: ${AUTHENTIK_URL:?}/application/o/authorize/
+      OIDC_TOKEN_URL: ${AUTHENTIK_URL:?}/application/o/token/
+      OIDC_USERINFO_URL: ${AUTHENTIK_URL:?}/application/o/userinfo/
     volumes:
       - ./config/slurm:/etc/slurm-templates:ro
       - ./config/jupyterhub:/etc/jupyterhub:ro
@@ -311,6 +346,8 @@ services:
       compute_net: {}
       front_net:
         aliases: [jupyterhub]
+      # The OIDC code exchange with authentik, outside the VM (as the scripts-api's).
+      egress_net: {}
     depends_on: [slurmctld, sssd]
 
   mariadb:
@@ -537,9 +574,18 @@ volumes:
   # The storage-gateway's socket, shared only with the scripts-api.
   storage_gw:
 
+# Each file is root:exec-secrets (gid 9990, infra/bootstrap.sh) 0440 on the VM. Compose keeps the
+# host's owner and mode: services running as root read them as they are, the others get the group
+# (group_add) and see only the secrets they mount.
 secrets:
   ldap_bind_password:
     file: ${EXEC_ROOT}/secrets/ldap_bind.password
+  # The LDAP outpost's token (authentik: Outposts, the outpost's deployment info).
+  ldap_outpost_token:
+    file: ${EXEC_ROOT}/secrets/ldap_outpost.token
+  # The hub's OIDC client secret, the same value as trem.AUTH's SERVERSCRIPTS_HUB_OIDC_SECRET.
+  hub_oidc_secret:
+    file: ${EXEC_ROOT}/secrets/hub_oidc.secret
   munge_key:
     file: ${EXEC_ROOT}/secrets/munge.key
   hub_api_token:
