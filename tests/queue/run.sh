@@ -492,10 +492,17 @@ echo "ok: JupyterLab runs in ana's job and answers through the hub's proxy"
 # call. Only the project folder is there, as home; the node, Slurm, munge and Docker are not.
 # Captured whole even when it fails, so a refusal inside the session is printed, not swallowed.
 inside=$(compose exec -T slurmd runuser -u ana -- sh -c 'umask 0007; apptainer exec --containall --cleanenv \
-  --home /srv/exec/projects/teste:/home/teste /srv/exec/images/ide-jupyter.sif sh -s' \
+  --bind /srv/exec/projects/teste:/home/teste --home /srv/exec/projects/teste/.ide:/home/teste/.ide --pwd /home/teste --env EXEC_PROJECT_DIR=/home/teste /srv/exec/images/ide-jupyter.sif sh -s' \
   <"$here/inside_session.sh" 2>&1 || true)
 [ "$(tail -1 <<<"$inside")" = confined ] || fail "inside the session: $inside"
 echo "ok: the session sees only its project folder; node, Slurm, munge and Docker stay out; its network reaches only the hub's API"
+# The IDE's own files (.jupyter, .local, .ipython, .cache...) are in .ide, after a real JupyterLab
+# ran: the project's top shows only what the person made (VM, 2026-12-02).
+ide_files=$(compose exec -T slurmd find /srv/exec/projects/teste -mindepth 1 -maxdepth 1 -name '.*' ! -name .ide)
+[ -z "$ide_files" ] || fail "IDE files at the project's top: $ide_files"
+[ -n "$(compose exec -T slurmd find /srv/exec/projects/teste/.ide -mindepth 1 -maxdepth 1 -print -quit)" ] \
+  || fail "the IDE wrote nothing in .ide"
+echo "ok: the IDE keeps its own files in the project's .ide folder"
 if compose exec -T slurmd runuser -u bia -- ls /srv/exec/projects/teste >/dev/null 2>&1; then
   fail "bia, not a member, can read the project folder"
 fi
@@ -543,7 +550,7 @@ for ide in rstudio:/rstudio/:RStudio vscode:/vscode/:vscode-workbench; do
   hub POST /users/ana/servers/teste "{\"ide\": \"$name\", \"cpus\": 1, \"hours\": 1, \"qos\": \"normal\", \"account\": \"proj-teste\"}" >/dev/null
   wait_ready "$name"
   open_ide "$path" "$marker"
-  inside=$(compose exec -T slurmd runuser -u ana -- sh -c "umask 0007; apptainer exec --containall --cleanenv     --home /srv/exec/projects/teste:/home/teste /srv/exec/images/ide-$name.sif sh -s"     <"$here/inside_session.sh" 2>&1 || true)
+  inside=$(compose exec -T slurmd runuser -u ana -- sh -c "umask 0007; apptainer exec --containall --cleanenv     --bind /srv/exec/projects/teste:/home/teste --home /srv/exec/projects/teste/.ide:/home/teste/.ide --pwd /home/teste --env EXEC_PROJECT_DIR=/home/teste /srv/exec/images/ide-$name.sif sh -s"     <"$here/inside_session.sh" 2>&1 || true)
   [ "$(tail -1 <<<"$inside")" = confined ] || fail "inside the $name session: $inside"
   ports=$(compose exec -T slurmd sh -c 'for p in $(pgrep -f "rserver|code-server"); do ls -l /proc/$p/fd 2>/dev/null; done | grep -o "socket:\[[0-9]*\]" | tr -d "socket:[]" | while read -r i; do grep -h " $i " /proc/net/tcp /proc/net/tcp6; done' || true)
   [ -z "$ports" ] || fail "$name listens on the node's network: $ports"
@@ -619,7 +626,7 @@ stop_session
 # get packages through the internal mirrors at pacotes:8080; publishing is refused and the
 # mirrors' upstreams are not reachable directly.
 inside=$(compose exec -T slurmd runuser -u ana -- sh -c 'umask 0007; apptainer exec --containall --cleanenv \
-  --home /srv/exec/projects/teste:/home/teste /srv/exec/images/ide-vscode.sif sh -s' \
+  --bind /srv/exec/projects/teste:/home/teste --home /srv/exec/projects/teste/.ide:/home/teste/.ide --pwd /home/teste --env EXEC_PROJECT_DIR=/home/teste /srv/exec/images/ide-vscode.sif sh -s' \
   <"$here/inside_packages.sh" 2>&1 || true)
 [ "$(tail -1 <<<"$inside")" = packages ] || fail "packages inside the session: $inside"
 echo "ok: pip, R and npm install through the mirrors; publishing and direct internet are refused"
@@ -757,12 +764,12 @@ assert sorted((f["runtime"], f["package"], f["reason"]) for f in s["failed"]) ==
 PY
 grep -q '^== r jsonlite' <<<"$prep_log" || fail "the preparation log has no package lines: $prep_log"
 # Symlinks (the venv's) always show rwx; only real files and folders count.
-others=$(compose exec -T slurmd find /srv/exec/projects/teste/.libs ! -type l -perm /o=rwx -print -quit)
+others=$(compose exec -T slurmd find /srv/exec/projects/teste/.ide/.libs ! -type l -perm /o=rwx -print -quit)
 [ -z "$others" ] || fail "the project's library is open to others: $others"
 inside=$(compose exec -T slurmd runuser -u ana -- sh -c 'cd /tmp && apptainer exec --containall --cleanenv \
-  --home /srv/exec/projects/teste:/home/teste /srv/exec/images/ide-vscode.sif bash -i -s' \
+  --bind /srv/exec/projects/teste:/home/teste --home /srv/exec/projects/teste/.ide:/home/teste/.ide --pwd /home/teste --env EXEC_PROJECT_DIR=/home/teste /srv/exec/images/ide-vscode.sif bash -i -s' \
   <"$here/inside_prep.sh" 2>/dev/null || true)
-grep -q '^/home/teste/.libs/python/.*/six.py$' <<<"$inside" && grep -q '^/home/teste/.libs/r/' <<<"$inside" \
+grep -q '^/home/teste/.ide/.libs/python/.*/six.py$' <<<"$inside" && grep -q '^/home/teste/.ide/.libs/r/' <<<"$inside" \
   || fail "the session does not find the prepared packages: $inside"
 echo "ok: the preparation installs the list into the project's library, closed to others; the session finds it"
 
@@ -786,7 +793,7 @@ hub POST /users/ana/servers/teste '{"ide": "vscode", "cpus": 1, "hours": 1, "qos
 wait_ready vscode
 git_job=$(compose exec -T slurmctld squeue -h -u ana -n sess-ana -o %i)
 inside=$(compose exec -T slurmd runuser -u ana -- sh -c "umask 0007; apptainer exec --containall --cleanenv \
-  --home /srv/exec/projects/teste:/home/teste --bind /run/exec-notice/$git_job:/run/exec:ro \
+  --bind /srv/exec/projects/teste:/home/teste --home /srv/exec/projects/teste/.ide:/home/teste/.ide --pwd /home/teste --env EXEC_PROJECT_DIR=/home/teste --bind /run/exec-notice/$git_job:/run/exec:ro \
   /srv/exec/images/ide-vscode.sif sh -s" <"$here/inside_git.sh" 2>&1 || true)
 [ "$(tail -1 <<<"$inside")" = git ] || { compose logs --tail 30 git-gateway >&2; fail "git inside the session: $inside"; }
 [ "$(compose exec -T fake-github git -C /srv/upstream/org/app.git log -1 --format=%s main)" = analysis ] \

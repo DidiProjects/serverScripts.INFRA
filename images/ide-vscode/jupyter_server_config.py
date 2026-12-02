@@ -19,8 +19,9 @@ c.ServerProxy.servers = {
             # end is the scripts-api's decision, not code-server's (default 3 h).
             "--reconnection-grace-time=86400",
             "--ignore-last-opened",
-            # Loaded inside the session, where home is the project folder.
-            os.path.expanduser("~"),
+            # The project folder (the session's job gives it); home is its .ide, where code-server
+            # keeps its own files.
+            os.environ.get("EXEC_PROJECT_DIR") or os.path.expanduser("~"),
         ],
         "unix_socket": True,
         "timeout": 60,
