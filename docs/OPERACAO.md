@@ -129,7 +129,8 @@ nas seguintes. Nada é construído no servidor.
 **Automático, a cada merge na `main`** da serverScripts.API e deste repositório (o FRONT já tinha o
 seu, `deploy.yml`, que vai direto ao servidor):
 
-1. O CI testa e publica a imagem com a tag do commit.
+1. O CI testa e publica a imagem com a tag do commit. Na INFRA, o teste de fila (a stack inteira,
+   ~13 min) roda no PR para a `develop`; na `main` ficam build, smoke, scan e publicação.
 2. O job `deploy` entra no servidor físico pelo Tailscale (mesmas credenciais do deploy do FRONT) e
    roda `~/projects/serverScripts.INFRA/infra/deploy-vm.sh api|infra <sha>`.
 3. `deploy-vm.sh` acha a VM pelo DHCP do libvirt (`virsh domifaddr exec`). Para `infra`, confere
@@ -143,8 +144,11 @@ seu, `deploy.yml`, que vai direto ao servidor):
    - muda **só as tags** no `deploy/.env` (`SERVERSCRIPTS_API_IMAGE`, ou as imagens deste
      repositório), puxa e sobe; para a API, as migrações rodam antes (`scripts-migrate`);
    - espera tudo saudável (5 min); se não ficar, **volta as tags anteriores** e o job falha;
-   - para `infra`, converte as imagens dos IDEs (`ide-images.sh`) e atualiza `IDE_IMAGES`. Valem
-     só para sessões novas; as abertas continuam na versão em que começaram;
+   - para `infra`, converte **só as imagens dos IDEs que mudaram** desde a versão no ar
+     (`deploy-vm.sh` compara pelo git: `images/ide-<nome>/` muda aquele IDE; `images/ide-common/`
+     ou `images/shared/` mudam todos; versão no ar desconhecida converte todos) e atualiza a entrada
+     deles em `IDE_IMAGES`. Valem só para sessões novas; as abertas continuam na versão em que
+     começaram;
    - apaga as imagens que nenhum container usa mais.
 
 **Ordem quando uma mudança atravessa repositórios:** a API antes do FRONT (o portal novo chamando
