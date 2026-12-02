@@ -18,6 +18,7 @@ on:
       - "tests/queue/**"
       - "tests/ldap/**"
       - ".github/workflows/images.yml"
+      - ".trivyignore"
   push:
     branches: [main]
     paths:
@@ -28,6 +29,7 @@ on:
       - "tests/queue/**"
       - "tests/ldap/**"
       - ".github/workflows/images.yml"
+      - ".trivyignore"
 
 permissions:
   contents: read
@@ -101,8 +103,10 @@ jobs:
       - name: Scan
         run: |
           for name in $IMAGES; do
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.1 \
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$PWD/.trivyignore:/.trivyignore:ro" aquasec/trivy:0.76.1 \
               image --exit-code 1 --severity CRITICAL --ignore-unfixed --no-progress \
+              --ignorefile /.trivyignore \
               "$REGISTRY/serverscripts-$name:$TAG"
           done
 
