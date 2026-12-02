@@ -202,6 +202,7 @@ o projeto fechado e para sozinho.
 | `ide-rstudio` | R 4.5, RStudio Server (open source), `jupyter-rsession-proxy`, Quarto, `pak`, Git, gcc/gfortran/make, GDAL/PROJ/GEOS, libs de sistema comuns do CRAN |
 | `ide-jupyter` | Python 3.12, JupyterLab, IRkernel (R), `uv`, Git, gcc, Quarto |
 | `ide-vscode` | `code-server` (pelo `jupyter-server-proxy`), R, Python, Node 24, Git, gcc, Quarto |
+| `ide-terminal` | só a linha de comando: `ttyd` 1.7.7 (pelo `jupyter-server-proxy`) com `tmux`, R 4.6.2, Python, Git, gcc |
 
 Feito na fase 2, sempre na versão mais nova: R 4.6.2 com RStudio 2026.11.0 (rocker, Ubuntu 26.04,
 fixado por *digest*), JupyterLab 4.6.6 sobre Ubuntu 24.04, code-server 4.146.0 sobre R 4.6.2. Quarto,
@@ -209,8 +210,12 @@ Node, IRkernel, `uv` e as libs do CRAN entram com a fase 3, junto com a origem d
 
 Todas:
 - com o lado do servidor do JupyterHub em `images/ide-common` (versão igual à do hub);
-- RStudio e VS Code atrás do servidor do JupyterHub, **em socket Unix, nunca em porta TCP**: as
-  sessões dividem a rede do nó e esses IDEs não têm login próprio (quem autentica é o hub);
+- RStudio, VS Code e o terminal atrás do servidor do JupyterHub, **em socket Unix, nunca em porta
+  TCP**: as sessões dividem a rede do nó e esses IDEs não têm login próprio (quem autentica é o
+  hub). O `ttyd` só usa socket Unix com caminho terminado em `.sock`, então a imagem dá o próprio
+  caminho, num diretório privado (0700), em vez do do proxy;
+- no terminal, o shell roda dentro do `tmux`: fechar a aba não para o que está rodando, e abrir de
+  novo volta à mesma tela;
 - configuração só da imagem (`JUPYTER_CONFIG_DIR=/etc/jupyter`, `PYTHONNOUSERSITE=1`): um
   `~/.jupyter` na pasta do projeto não desfaz as travas;
 - configuradas para o espelho ou proxy de pacotes (`.Rprofile`, `pip.conf`, `.npmrc`) e para o
@@ -234,10 +239,11 @@ Todas:
 
 | Onde | Fechado | Como |
 |---|---|---|
-| Servidor do JupyterHub (os três IDEs) | `/files/`, `/nbconvert/`, `/view/`; `/proxy/` (serviria qualquer coisa iniciada no terminal) | extensão `exec_guard` |
+| Servidor do JupyterHub (todos os IDEs) | `/files/`, `/nbconvert/`, `/view/`; `/proxy/` (serviria qualquer coisa iniciada no terminal) | extensão `exec_guard` |
 | JupyterLab | comandos "Download" do menu e do navegador de arquivos | `labconfig/page_config.json` |
 | RStudio | download no painel Files; publicar (RPubs, Connect) | `rsession.conf`: `allow-file-downloads=0`, `allow-publish=0`, `allow-external-publish=0` |
 | VS Code | "Download..." no explorador | `code-server --disable-file-downloads` |
+| Terminal | transferência pelo navegador (trzsz, zmodem) | desligada por padrão no `ttyd`; nenhuma opção a liga |
 
 Fica aberto, por natureza: o que aparece na tela (copiar, imprimir, *print screen*) e a API de
 conteúdo do Jupyter, pela qual os editores leem os arquivos. Por isso só membros do projeto abrem

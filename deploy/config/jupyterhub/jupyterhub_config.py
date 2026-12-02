@@ -62,7 +62,7 @@ else:
 # checked against a strict shape here, so nothing reaching the hub can inject shell.
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 # IDEs with an image in /srv/exec/images (ide-<name>.sif), and the page each one opens on.
-_IDES = {"jupyter": "/lab", "rstudio": "/rstudio/", "vscode": "/vscode/"}
+_IDES = {"jupyter": "/lab", "rstudio": "/rstudio/", "vscode": "/vscode/", "terminal": "/terminal/"}
 _TIME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$")
 
 
