@@ -5,8 +5,10 @@ set -u
 fail() { echo "CONFINEMENT FAIL: $*"; exit 1; }
 
 [ "$(id -un)" = ana ] || fail "runs as $(id -un)"
-[ "$HOME" = /home/teste ] || fail "home is $HOME"
-[ "$(pwd)" = /home/teste ] || cd /home/teste || fail "cannot enter home"
+# Home is the project's .ide folder (the IDEs' own files); the person works at the project's top.
+[ "$HOME" = /home/teste/.ide ] || fail "home is $HOME"
+[ "$(pwd)" = /home/teste ] || fail "starts in $(pwd), not the project folder"
+[ "${EXEC_PROJECT_DIR:-}" = /home/teste ] || fail "EXEC_PROJECT_DIR is '${EXEC_PROJECT_DIR:-}'"
 
 # Ubuntu images carry an empty /srv of their own; the node's /srv/exec must not be there.
 for path in /srv/exec /run/munge /var/run/docker.sock /run/docker.sock /etc/slurm /var/lib/sss; do
@@ -27,8 +29,8 @@ for target in slurmctld:6817 exec-node:6818 127.0.0.1:6818 jupyterhub:8000; do
   ! reach "${target%:*}" "${target#*:}" || fail "$target is reachable from the session"
 done
 
-echo data >"$HOME/criado.txt" || fail "cannot write in the project"
-[ "$(stat -c %g "$HOME/criado.txt")" = 20001 ] || fail "new file group is $(stat -c %g "$HOME/criado.txt")"
-[ "$(stat -c %a "$HOME/criado.txt")" = 660 ] || fail "new file mode is $(stat -c %a "$HOME/criado.txt")"
+echo data >/home/teste/criado.txt || fail "cannot write in the project"
+[ "$(stat -c %g /home/teste/criado.txt)" = 20001 ] || fail "new file group is $(stat -c %g /home/teste/criado.txt)"
+[ "$(stat -c %a /home/teste/criado.txt)" = 660 ] || fail "new file mode is $(stat -c %a /home/teste/criado.txt)"
 
 echo confined

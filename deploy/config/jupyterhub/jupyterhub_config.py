@@ -186,9 +186,14 @@ for var in HTTP_PROXY HTTPS_PROXY http_proxy https_proxy; do
   export "APPTAINERENV_${var}=http://job$SLURM_JOB_ID:$proxy_token@egress-proxy:3128"
 done
 export APPTAINERENV_NO_PROXY=pacotes,git-gateway,jupyterhub,localhost,127.0.0.1 APPTAINERENV_no_proxy=pacotes,git-gateway,jupyterhub,localhost,127.0.0.1
-{% endif %}# The project folder is the only host path in the session, as its home.
-apptainer exec --containall --cleanenv --home "$project_dir:/home/{{project}}" \
-  "${notice_bind[@]}" /srv/exec/images/ide-{{ide}}.sif {{cmd}}
+{% endif %}# The project folder is the only host path in the session. The IDEs' own files (caches,
+# settings, history, the project's library .libs) go to its .ide folder, which is home; the
+# person's files stay at the project's top, where the IDE opens (EXEC_PROJECT_DIR).
+mkdir -p "$project_dir/.ide"
+export APPTAINERENV_EXEC_PROJECT_DIR=/home/{{project}}
+apptainer exec --containall --cleanenv \
+  --bind "$project_dir:/home/{{project}}" --home "$project_dir/.ide:/home/{{project}}/.ide" \
+  --pwd /home/{{project}} "${notice_bind[@]}" /srv/exec/images/ide-{{ide}}.sif {{cmd}}
 {{epilogue}}
 """
 # The IDE listens on the node's network so the hub's proxy reaches it at exec-node:<port>.
