@@ -4,12 +4,13 @@
 # everything above this baseline: accounts, people, limits per class (decision 12.15).
 set -euo pipefail
 
-# "Already exists" ("Already existing account" for accounts) / "nothing new added" / "nothing
-# modified" are success here: the baseline is already in place.
+# What sacctmgr answers when the baseline is already in place, all success here: "Already exists",
+# "Already existing account" (accounts), "Nothing new added", "Nothing added" with "Request didn't
+# affect anything" (an existing user), "Nothing modified" (seen on the VM's second start).
 sacctmgr_i() {
   local out
   if ! out=$(sacctmgr --immediate --noheader "$@" 2>&1); then
-    grep -qiE 'already exist|nothing new added|nothing modified' <<<"$out" || { echo "$out" >&2; return 1; }
+    grep -qiE 'already exist|nothing (new )?added|nothing modified|didn.t affect anything' <<<"$out" || { echo "$out" >&2; return 1; }
   fi
 }
 add() { sacctmgr_i add "$@"; }
