@@ -126,14 +126,46 @@ nas seguintes. Nada é construído no servidor.
 
 ## 3. Deploy de uma versão nova
 
-1. A versão nova da imagem (API, front ou alguma deste repositório) é publicada pelo CI.
-2. PR neste repositório mudando a versão no `deploy/.env.example` e no `.env` do servidor.
-3. No servidor: `docker compose pull && docker compose up -d`.
-4. **Imagens dos IDEs:** `sudo ~/exec-infra/infra/ide-images.sh <sha novo>`. Valem só para
-   sessões novas; sessões abertas continuam na versão em que começaram (o `.sif` novo é gravado ao
-   lado e renomeado no fim).
-5. **Rollback:** voltar a versão no `.env` e `up -d`. Migrações de banco da API são sempre
-   compatíveis com a versão anterior por uma versão.
+**Automático, a cada merge na `main`** da serverScripts.API e deste repositório (o FRONT já tinha o
+seu, `deploy.yml`, que vai direto ao servidor):
+
+1. O CI testa e publica a imagem com a tag do commit.
+2. O job `deploy` entra no servidor físico pelo Tailscale (mesmas credenciais do deploy do FRONT) e
+   roda `~/projects/serverScripts.INFRA/infra/deploy-vm.sh api|infra <sha>`.
+3. `deploy-vm.sh` acha a VM pelo DHCP do libvirt (`virsh domifaddr exec`). Para `infra`, confere
+   que o commit está na `main`, avança o clone do servidor e copia `infra/` e `deploy/` daquele
+   commit para `~/exec-infra` na VM (`git archive`; o `.env` e os segredos não estão no
+   repositório e não são tocados).
+4. Na VM, como root, `infra/deploy.sh`:
+   - recusa se o disco de dados estiver trancado (depois de um reboot, alguém roda `unlock.sh`;
+     o deploy nunca abre o disco);
+   - um deploy por vez (`flock`), porque API e INFRA podem terminar juntos;
+   - muda **só as tags** no `deploy/.env` (`SERVERSCRIPTS_API_IMAGE`, ou as imagens deste
+     repositório), puxa e sobe; para a API, as migrações rodam antes (`scripts-migrate`);
+   - espera tudo saudável (5 min); se não ficar, **volta as tags anteriores** e o job falha;
+   - para `infra`, converte as imagens dos IDEs (`ide-images.sh`) e atualiza `IDE_IMAGES`. Valem
+     só para sessões novas; as abertas continuam na versão em que começaram;
+   - apaga as imagens que nenhum container usa mais.
+
+**Ordem quando uma mudança atravessa repositórios:** a API antes do FRONT (o portal novo chamando
+uma rota que a API no ar ainda não tem responde 404; foi o que aconteceu com `/v1/ides`).
+
+**Preparação, uma vez:**
+- no servidor físico, o clone `~/projects/serverScripts.INFRA` na `main`, e o usuário do deploy
+  (`diego`) no grupo `libvirt`, para ler o endereço da VM: `virsh -c qemu:///system domifaddr exec
+  --source lease` precisa responder sem `sudo`;
+- esse usuário entra na VM como `ops` com a própria chave, sem senha na chave (`ssh -o
+  BatchMode=yes ops@<ip> true`);
+- nos repositórios serverScripts.API e serverScripts.INFRA, os mesmos `TAILSCALE_CLIENT_SECRET`,
+  `SSH_PRIVATE_KEY` (secrets) e `TAILSCALE_IP` (variable) do serverScripts.FRONT;
+- a primeira vez, copiar `infra/deploy.sh` para a VM à mão (os seguintes chegam pelo próprio
+  deploy de `infra`).
+
+**À mão**, se o CI não alcançar o servidor: `~/projects/serverScripts.INFRA/infra/deploy-vm.sh api
+<sha>` no servidor, ou `sudo ~/exec-infra/infra/deploy.sh api <sha>` na VM.
+
+**Rollback:** rodar o deploy com o sha anterior. Migrações de banco da API são sempre compatíveis
+com a versão anterior por uma versão.
 
 ## 4. Manutenção planejada
 
