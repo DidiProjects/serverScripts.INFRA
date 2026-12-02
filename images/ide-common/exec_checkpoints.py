@@ -12,10 +12,12 @@ checkpoint under home.
 
 import os
 
-from jupyter_server.services.contents.filecheckpoints import FileCheckpoints
+from jupyter_server.services.contents.filecheckpoints import AsyncFileCheckpoints
 
 
-class ExecCheckpoints(FileCheckpoints):
+# Async: the single-user server's contents manager is AsyncLargeFileManager, which refuses a
+# synchronous checkpoints class (queue test, 2026-12-02: "expected a subclass of AsyncCheckpoints").
+class ExecCheckpoints(AsyncFileCheckpoints):
     def _root_dir_default(self):
         return os.path.join(os.path.expanduser("~"), "checkpoints")
 
