@@ -101,8 +101,8 @@ nas seguintes. Nada é construído no servidor.
 8. **Subir:** na VM, `cp ~/exec-infra/deploy/.env.example ~/exec-infra/deploy/.env`, ajustar
    endereço, `AUTHENTIK_URL`, tamanhos e versões das imagens, e `sudo ~/exec-infra/infra/unlock.sh`,
    que sobe os perfis de `COMPOSE_PROFILES`.
-   - As imagens do ghcr são privadas: uma vez, `sudo docker login ghcr.io -u <usuário do GitHub>`
-     com um token *classic* só com `read:packages`.
+   - As imagens do ghcr são públicas (desde 2026-12-02): a VM baixa sem login. Um pacote novo
+     nasce privado; torná-lo público em *Package settings → Change visibility*.
    - Na primeira vez, `sudo ~/exec-infra/infra/openbao-setup.sh`: guardar a chave de *unseal* que
      ele mostra no gerenciador de senhas, pôr `OPENBAO_ROLE_ID` no `deploy/.env` e rodar o
      `unlock.sh` de novo.
