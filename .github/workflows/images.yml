@@ -118,3 +118,32 @@ jobs:
           for name in $IMAGES; do
             docker push "$REGISTRY/serverscripts-$name:$TAG"
           done
+
+  # The published images into the exec VM (docs/OPERACAO.md, section 3): over Tailscale to the
+  # physical server, which copies this version's infra/ and deploy/ into the VM and runs
+  # infra/deploy.sh there. A failed start puts the previous tags back and fails this job.
+  deploy:
+    needs: images
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # The IDE images are converted to .sif on the VM: minutes each.
+    timeout-minutes: 90
+    concurrency:
+      group: deploy-exec-vm
+      cancel-in-progress: false
+    steps:
+      - name: Setup Tailscale
+        uses: tailscale/github-action@v2
+        with:
+          authkey: ${{ secrets.TAILSCALE_CLIENT_SECRET }}
+          tags: tag:github-actions
+
+      - name: Setup SSH
+        uses: webfactory/ssh-agent@v0.8.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Deploy
+        run: |
+          ssh -o StrictHostKeyChecking=no -p 1024 "diego@${{ vars.TAILSCALE_IP }}" \
+            "projects/serverScripts.INFRA/infra/deploy-vm.sh infra $GITHUB_SHA"
