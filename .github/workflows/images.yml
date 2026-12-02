@@ -2,7 +2,9 @@ name: Images
 
 # images/docker-bake.hcl builds every image together, so the ones that extend others (jupyterhub on
 # slurm) get them in order and share one cache. PRs build, smoke-test, run the queue test and scan;
-# main also publishes ghcr.io/didiprojects/serverscripts-<name>:<sha>, the tag deploy/.env pins.
+# main builds, smoke-tests, scans and publishes ghcr.io/didiprojects/serverscripts-<name>:<sha>, the
+# tag deploy/.env pins. The queue test (13 of a main run's 27 minutes, 2026-12-02) runs on the PR
+# only: every change reaches develop through one, and main gets develop's code.
 # Nothing is ever built on the server.
 
 # Actions minutes are counted: a PR into develop is checked, and main is checked again on merge
@@ -87,6 +89,7 @@ jobs:
 
       # The whole stack on the runner's cgroup v2, like the exec VM.
       - name: Queue test
+        if: github.event_name == 'pull_request'
         env:
           SSSD_IMAGE: ${{ env.REGISTRY }}/serverscripts-sssd:${{ env.TAG }}
           JUPYTERHUB_IMAGE: ${{ env.REGISTRY }}/serverscripts-jupyterhub:${{ env.TAG }}

@@ -2,8 +2,9 @@
 # Puts a version CI published into service. Runs inside the VM, as root; infra/deploy-vm.sh calls
 # it from the physical server after each merge to main (docs/OPERACAO.md, section 3):
 #
-#   sudo infra/deploy.sh api <sha>     the scripts-api and its worker (migrations first)
-#   sudo infra/deploy.sh infra <sha>   this repository's images, then the IDE images
+#   sudo infra/deploy.sh api <sha>                 the scripts-api and its worker (migrations first)
+#   sudo infra/deploy.sh infra <sha> [ide... | -]  this repository's images, then the IDE images
+#                                                  named (all when none, none with -)
 #
 # Only image tags in deploy/.env change. If the services do not come up healthy, the previous
 # tags go back and the script fails (migrations are compatible with the previous version, so the
@@ -23,8 +24,22 @@ dc() { docker compose --project-directory "$DEPLOY_DIR" "$@"; }
 [ "$(id -u)" -eq 0 ] || die "run as root"
 component=${1:-}
 sha=${2:-}
-case "$component" in api | infra) ;; *) die "usage: deploy.sh api|infra <40-character commit sha>" ;; esac
-[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "usage: deploy.sh api|infra <40-character commit sha>"
+usage() { die "usage: deploy.sh api <sha> | deploy.sh infra <sha> [ide... | -]  (sha: 40 characters)"; }
+case "$component" in api | infra) ;; *) usage ;; esac
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || usage
+# The IDE images to convert, infra only: deploy-vm.sh names the ones that changed since the version
+# in service; "-" means none (a merge that touched no IDE image skips minutes of conversion).
+ides=("${@:3}")
+[ "$component" = infra ] || [ ${#ides[@]} -eq 0 ] || usage
+if [ "${ides[*]}" = - ]; then
+  ides=()
+  convert=false
+else
+  convert=true
+  for ide in "${ides[@]}"; do
+    case "$ide" in jupyter | rstudio | vscode | terminal) ;; *) usage ;; esac
+  done
+fi
 
 env_file="$DEPLOY_DIR/.env"
 [ -f "$env_file" ] || die "no $env_file"
@@ -109,14 +124,19 @@ dc up -d "${services[@]}" || rollback "${services[@]}"
 healthy "${services[@]}" || rollback "${services[@]}"
 step "$component: $sha is up and healthy"
 
-if [ "$component" = infra ]; then
+if [ "$component" = infra ] && [ "$convert" = true ]; then
   # Only sessions opened from now on use the new IDE images; open ones keep theirs.
-  ide_line=$("$here/ide-images.sh" "$sha" | tail -n 1)
+  ide_line=$("$here/ide-images.sh" "$sha" "${ides[@]}" | tail -n 1)
   [[ "$ide_line" == IDE_IMAGES=* ]] || die "ide-images.sh did not finish"
-  set_value IDE_IMAGES "${ide_line#IDE_IMAGES=}"
+  # The IDEs not converted keep their entry (and their older image).
+  current=$(sed -n 's/^IDE_IMAGES=//p' "$env_file" | tail -n 1)
+  merged=$(python3 -c 'import json, sys; old = json.loads(sys.argv[1] or "{}"); old.update(json.loads(sys.argv[2])); print(json.dumps(old, sort_keys=True))'     "$current" "${ide_line#IDE_IMAGES=}") || die "IDE_IMAGES in $env_file is not JSON"
+  set_value IDE_IMAGES "$merged"
   dc up -d scripts-api scripts-worker
   healthy scripts-api scripts-worker || die "the API did not come back after the IDE images"
-  step "infra: IDE images converted"
+  step "infra: IDE images converted (${ides[*]:-all})"
+elif [ "$component" = infra ]; then
+  step "infra: no IDE image changed; none converted"
 fi
 
 # Images no container uses any more (older versions): the system disk is small.
