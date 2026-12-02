@@ -19,7 +19,7 @@ sessão de IDE rodar com segurança. Não tem regra de negócio nem tela.
 1. **A VM e a instalação:** criar a VM, criptografar o disco de dados, instalar o Docker; subir tudo
    de novo em outro servidor.
 2. **A fila:** Slurm em containers, com classes, limites, partições e os ganchos que avisam a API.
-3. **As sessões:** JupyterHub com batchspawner e as imagens dos IDEs (RStudio, JupyterLab, VS Code)
+3. **As sessões:** JupyterHub com batchspawner e as imagens dos IDEs (RStudio, JupyterLab, VS Code e Terminal)
    com R, Python, Node, Quarto, Git e compiladores.
 4. **O isolamento:** Apptainer prendendo a sessão à pasta do projeto; `sssd` transformando pessoas
    do authentik em usuários Linux.
@@ -51,7 +51,7 @@ serverScripts.INFRA/
 │   ├── compose.yml              perfis: control, compute, ide, egress, edge
 │   ├── .env.example             versões das imagens, domínio, caminhos
 │   └── config/                  slurm, cgroup, sssd, jupyterhub, squid, nftables, Caddyfile, openbao
-├── images/                      slurm, jupyterhub, sssd, ide-rstudio, ide-jupyter, ide-vscode, llm
+├── images/                      slurm, jupyterhub, sssd, ide-rstudio, ide-jupyter, ide-vscode, ide-terminal, llm
 ├── services/
 │   ├── storage-gateway/         Python, socket unix, com testes
 │   └── git-gateway/             Python, Git por projeto, com testes

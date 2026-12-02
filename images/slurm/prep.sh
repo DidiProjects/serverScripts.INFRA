@@ -8,7 +8,7 @@
 #
 # From the job's environment:
 #   PREP_PROJECT  project slug          PREP_SESSION  the session's id (names the status file)
-#   PREP_IDE      jupyter|rstudio|vscode
+#   PREP_IDE      jupyter|rstudio|vscode|terminal
 #   PREP_R, PREP_PYTHON, PREP_NODE      space-separated package lists (exec_prep.py checks names)
 # Writes /srv/exec/prep-logs/<project>/<session>.json (status, read by the API); the job's own
 # output is the log, which the API points at <session>.log in the same folder.
@@ -17,7 +17,7 @@ set -euo pipefail
 fail() { echo "prep: $*" >&2; exit 1; }
 [[ ${PREP_PROJECT:-} =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || fail "bad PREP_PROJECT"
 [[ ${PREP_SESSION:-} =~ ^[A-Za-z0-9-]{1,64}$ ]] || fail "bad PREP_SESSION"
-case ${PREP_IDE:-} in jupyter | rstudio | vscode) ;; *) fail "bad PREP_IDE" ;; esac
+case ${PREP_IDE:-} in jupyter | rstudio | vscode | terminal) ;; *) fail "bad PREP_IDE" ;; esac
 
 project_dir=/srv/exec/projects/$PREP_PROJECT
 logs=/srv/exec/prep-logs/$PREP_PROJECT

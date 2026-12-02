@@ -138,7 +138,7 @@ mostra.
 
 ## 4. serverScripts.INFRA
 
-### 4.1 Sessão de Terminal (a implementar)
+### 4.1 Sessão de Terminal (feito)
 
 Uma sessão só com a linha de comando, para rodar scripts longos sem abrir um IDE.
 
@@ -151,6 +151,9 @@ Uma sessão só com a linha de comando, para rodar scripts longos sem abrir um I
   espelhos.
 - Hub: `_IDES["terminal"] = "/terminal/"`; `ide-images.sh` passa a converter `terminal`;
   CI de imagens e teste de fila ganham o IDE (abre, responde pelo proxy, confinamento).
+- Feito com `ttyd` 1.7.7 dentro de `tmux` (fechar a aba não para o script; abrir de novo volta à
+  mesma tela). O `ttyd` só aceita socket Unix terminado em `.sock`: a imagem passa o próprio
+  caminho, num diretório 0700.
 - Alternativa descartada: o terminal do JupyterLab com a interface escondida. Funciona, mas leva
   o JupyterLab inteiro para uma sessão que quer ser leve e deixa o resto da interface a um clique.
 
@@ -170,7 +173,7 @@ Uma sessão só com a linha de comando, para rodar scripts longos sem abrir um I
 3. FRONT 2.1 + 2.4 + 2.3 (menu, formulário, aba Iniciar) sobre o contrato novo.
 4. FRONT 2.2 (Arquivos com SVAR).
 5. API 3.4 + FRONT 2.5 (históricos); sai a tela de IA.
-6. INFRA 4.1 + API 3.3 (Terminal), quando for priorizado.
+6. INFRA 4.1 + API 3.3 (Terminal): feito.
 
 ## 6. Em aberto
 

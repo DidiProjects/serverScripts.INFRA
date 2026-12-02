@@ -13,7 +13,7 @@ variable "TAG" {
 }
 
 group "default" {
-  targets = ["slurm", "sssd", "jupyterhub", "ide-jupyter", "ide-rstudio", "ide-vscode", "devpi", "egress-log", "git-gateway", "storage-gateway", "caddy"]
+  targets = ["slurm", "sssd", "jupyterhub", "ide-jupyter", "ide-rstudio", "ide-vscode", "ide-terminal", "devpi", "egress-log", "git-gateway", "storage-gateway", "caddy"]
 }
 
 # Every image installs packages through images/shared/apt.sh (named context "shared"); the IDE
@@ -52,6 +52,12 @@ target "ide-vscode" {
   context  = "images/ide-vscode"
   contexts = { common = "images/ide-common", shared = "images/shared" }
   tags     = ["${REGISTRY}/serverscripts-ide-vscode:${TAG}"]
+}
+
+target "ide-terminal" {
+  context  = "images/ide-terminal"
+  contexts = { common = "images/ide-common", shared = "images/shared" }
+  tags     = ["${REGISTRY}/serverscripts-ide-terminal:${TAG}"]
 }
 
 target "devpi" {
