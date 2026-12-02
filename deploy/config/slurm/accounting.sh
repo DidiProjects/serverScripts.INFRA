@@ -4,12 +4,12 @@
 # everything above this baseline: accounts, people, limits per class (decision 12.15).
 set -euo pipefail
 
-# "Already exists" / "nothing new added" / "nothing modified" are success here: the baseline is
-# already in place.
+# "Already exists" ("Already existing account" for accounts) / "nothing new added" / "nothing
+# modified" are success here: the baseline is already in place.
 sacctmgr_i() {
   local out
   if ! out=$(sacctmgr --immediate --noheader "$@" 2>&1); then
-    grep -qiE 'already exists|nothing new added|nothing modified' <<<"$out" || { echo "$out" >&2; return 1; }
+    grep -qiE 'already exist|nothing new added|nothing modified' <<<"$out" || { echo "$out" >&2; return 1; }
   fi
 }
 add() { sacctmgr_i add "$@"; }

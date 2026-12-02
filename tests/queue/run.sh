@@ -264,6 +264,9 @@ unset TOKEN
 # batch's own job (roadmap PR 8.1); here it is only reported.
 setup=$(compose ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}' | grep '^slurm-setup ' || true)
 [ "$setup" = "slurm-setup exited 0" ] || fail "slurm-setup: '$setup'"
+# Every start runs it again over the same database (the VM's second start failed on "Already
+# existing account ops", 2026-12-02).
+compose run --rm --no-deps slurm-setup >/dev/null || fail "slurm-setup failed on a second start"
 compose exec -T slurmctld sacctmgr -n -P show qos format=Name,Preempt,GraceTime | grep -qx 'fundo||00:02:00' \
   || fail "QoS fundo is not the preemptable class with a 2-minute grace"
 compose exec -T slurmctld sacctmgr -n -P show qos format=Name,Preempt | grep -qx 'normal|fundo' \
