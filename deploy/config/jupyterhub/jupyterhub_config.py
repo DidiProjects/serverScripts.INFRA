@@ -73,6 +73,16 @@ def _int(options, key, low, high):
     return value
 
 
+def _minutes(options, key, high_hours):
+    # The scripts-api sends hours as a number, fractions included (1.5); Slurm's --time takes
+    # minutes. An integer-only check here refused every session the API sent (2026-12-02: "hub
+    # refused a session" on the VM's first try).
+    value = options.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= high_hours:
+        raise ValueError(f"user_options.{key} must be a number of hours in (0, {high_hours}]")
+    return max(1, round(value * 60))
+
+
 def _name(options, key, required=True):
     value = options.get(key)
     if value is None and not required:
@@ -110,7 +120,8 @@ class ExecSpawner(SlurmSpawner):
         # No memory option: each core carries a fixed share, set by the partition (decision 12.22).
         if "memory_mb" in o:
             raise ValueError("user_options.memory_mb is not accepted: memory follows the cores")
-        self.req_runtime = f"{_int(o, 'hours', 1, 12)}:00:00"
+        # The API's ceiling (sessions schema: hours <= 48); the admin's limits are the API's.
+        self.req_runtime = str(_minutes(o, "hours", 48))
         self.req_qos = _name(o, "qos")
         self.req_account = _name(o, "account")
         self.req_reservation = _name(o, "reservation", required=False)

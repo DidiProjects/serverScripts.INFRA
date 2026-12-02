@@ -432,15 +432,16 @@ reply=$(hub POST /users/ana/servers/teste '{"ide": "jupyter", "cpus": 1, "memory
 [ "${reply%% *}" != 201 ] && [ "${reply%% *}" != 202 ] || fail "hub accepted a memory option: $reply"
 hub DELETE /users/ana/servers/teste >/dev/null
 echo "ok: sessions ask for cores; a memory option is refused"
-hub POST /users/ana/servers/teste '{"ide": "jupyter", "cpus": 1, "hours": 1, "qos": "normal", "account": "proj-teste"}' >/dev/null
+# Hours as the scripts-api sends them: a float, fractions included.
+hub POST /users/ana/servers/teste '{"ide": "jupyter", "cpus": 1, "hours": 1.5, "qos": "normal", "account": "proj-teste"}' >/dev/null
 job=""
 for _ in $(seq 1 60); do
-  job=$(compose exec -T slurmctld sacct -n -X -P -u ana --name=sess-ana -o User,Partition,ReqCPUS,ReqMem,Account,QOS 2>/dev/null | tail -1)
+  job=$(compose exec -T slurmctld sacct -n -X -P -u ana --name=sess-ana -o User,Partition,ReqCPUS,ReqMem,Account,QOS,Timelimit 2>/dev/null | tail -1)
   [ -n "$job" ] && break
   sleep 1
 done
 # One core carries NODE_MEMORY_MB / NODE_CPUS = 512 MB in this stack.
-[ "$job" = "ana|ide|1|512M|proj-teste|normal" ] || fail "hub's job is '$job'"
+[ "$job" = "ana|ide|1|512M|proj-teste|normal|01:30:00" ] || fail "hub's job is '$job'"
 echo "ok: the hub turned a named server into a Slurm job as ana ($job)"
 
 # 8. The IDE (roadmap 2.2-2.3): JupyterLab starts inside the job through Apptainer, registers with
