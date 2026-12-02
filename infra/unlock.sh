@@ -27,6 +27,12 @@ if ! mountpoint -q "$EXEC_ROOT"; then
 fi
 step "$EXEC_ROOT mounted"
 
+# Every secret root:exec-secrets 0440 (deploy/compose.yml, secrets), whatever it was written with:
+# the services that do not run as root read theirs through the group.
+if [ -d "$EXEC_ROOT/secrets" ]; then
+  find "$EXEC_ROOT/secrets" -maxdepth 1 -type f -exec chown root:9990 {} + -exec chmod 0440 {} +
+fi
+
 systemctl start docker
 step "docker started"
 

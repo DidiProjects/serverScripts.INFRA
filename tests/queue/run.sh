@@ -61,13 +61,20 @@ done
 head -c 1024 /dev/urandom >"$work/exec/secrets/munge.key"
 head -c 24 /dev/urandom | base64 >"$work/exec/secrets/mariadb.password"
 head -c 32 /dev/urandom >"$work/exec/secrets/jwt_hs256.key"
-head -c 32 /dev/urandom | od -An -tx1 | tr -d "[:space:]" >"$work/exec/secrets/internal_hmac.key"
+hmac_hex=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d "[:space:]")
+printf %s "$hmac_hex" >"$work/exec/secrets/internal_hmac.key"
 head -c 24 /dev/urandom | od -An -tx1 | tr -d "[:space:]" >"$work/exec/secrets/git_gateway.token"
 head -c 24 /dev/urandom | od -An -tx1 | tr -d "[:space:]" >"$work/exec/secrets/git_upstream.credential"
 printf test-admin >"$work/exec/secrets/ldap_bind.password"
 hub_token=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' 
 ')
 printf %s "$hub_token" >"$work/exec/secrets/hub_api.token"
+: >"$work/exec/secrets/hub_oidc.secret"
+: >"$work/exec/secrets/ldap_outpost.token"
+# As on the VM (docs/OPERACAO.md): root:exec-secrets 0440, so a service that cannot read its
+# secret fails here too. Written by the runner's user, the files were readable by everyone.
+docker run --rm -v "$work/exec/secrets:/s" --entrypoint sh "$image" \
+  -c 'chown 0:9990 /s/* && chmod 0440 /s/*'
 if [ -z "$sssd_image" ]; then
   sssd_image=serverscripts-sssd:test
   docker buildx build -q --load --build-context shared="$here/../../images/shared" \
@@ -821,7 +828,7 @@ echo "ok: the storage-gateway acts as the person from LDAP; a non-member is refu
 # uploads into it; on disk only ciphertext (no name, no content). A session of the project gets
 # it opened by the node's Prolog with the key the API gives for that job, as its home, and
 # finds the file; when the session ends the plaintext is closed.
-cifra_key=$(python3 -c 'import hashlib, hmac, sys; k = bytes.fromhex(open(sys.argv[1]).read().strip()); print(hmac.new(k, b"project-key:cifra", hashlib.sha256).hexdigest())' "$work/exec/secrets/internal_hmac.key")
+cifra_key=$(python3 -c 'import hashlib, hmac, sys; k = bytes.fromhex(sys.argv[1]); print(hmac.new(k, b"project-key:cifra", hashlib.sha256).hexdigest())' "$hmac_hex")
 compose exec -T slurmctld sacctmgr -i add account proj-cifra Description=test Organization=exec >/dev/null
 compose exec -T slurmctld sacctmgr -i add user ana Account=proj-cifra >/dev/null
 upload_id=7d444840-9dc0-11d1-b245-5ffdce74fad2

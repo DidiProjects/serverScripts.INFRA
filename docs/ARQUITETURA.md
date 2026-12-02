@@ -145,8 +145,11 @@ dados) sobre o diretório cifrado.
 
 ## 6. Segredos
 
-- Ficam em `/srv/exec/secrets/` (no disco criptografado), dono `root`, modo `0400`, e entram nos
-  containers como *Docker secrets* (`/run/secrets/<nome>`).
+- Ficam em `/srv/exec/secrets/` (no disco criptografado), `root:exec-secrets` (gid 9990), modo
+  `0440`, e entram nos containers como *Docker secrets* (`/run/secrets/<nome>`). O Compose mantém
+  dono e modo do arquivo: quem roda como root lê direto; quem não roda (`scripts-api`, worker e
+  migrações, `scripts-db`, `edge`, `ldap-outpost`) recebe o grupo e só enxerga os segredos que
+  monta. O `unlock.sh` acerta dono e modo de todos a cada subida.
 - Lista: chave do JWT do Slurm, chave `munge`, senha do MariaDB, senhas do Postgres da
   `scripts-api` (`scripts_db_owner.password` para as migrações e `scripts_db_app.password` para os
   processos, em hexadecimal: `openssl rand -hex 24`), chave HMAC

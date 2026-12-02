@@ -24,8 +24,9 @@ x-scripts: &scripts
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
   # The AI batches' folder (/srv/exec/llm) belongs to scripts-llm's group: the API writes the items
-  # there and reads the answers the job writes.
-  group_add: ["${LLM_GID:?gid of the scripts-llm account}"]
+  # there and reads the answers the job writes. exec-secrets: its secrets are root:exec-secrets 0440
+  # on the VM, and the image runs as uid 10001.
+  group_add: ["${LLM_GID:?gid of the scripts-llm account}", "9990"]
   secrets:
     - scripts_db_app_password
     - jwt_key
@@ -72,6 +73,12 @@ services:
     image: postgres:16.11-alpine@sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2
     profiles: [control]
     restart: unless-stopped
+    # postgres (70) from the start: started as root, the image drops to postgres with only its own
+    # groups, and config/scripts-db then cannot read the app role's password ("Permission denied"
+    # with the VM's root:exec-secrets 0440, reproduced 2026-12-02). The data folder is 70's
+    # (infra/bootstrap.sh).
+    user: "70:70"
+    group_add: ["9990"]
     secrets: [scripts_db_owner_password, scripts_db_app_password]
     environment:
       POSTGRES_DB: scripts
@@ -94,6 +101,7 @@ services:
     restart: "no"
     read_only: true
     cap_drop: [ALL]
+    group_add: ["9990"]
     secrets: [scripts_db_owner_password]
     entrypoint: [sh, -c]
     command:
@@ -474,6 +482,7 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    group_add: ["9990"]
     secrets: [cloudflare_dns_token]
     environment:
       PUBLIC_HOST: ${PUBLIC_HOST:?}
