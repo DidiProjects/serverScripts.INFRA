@@ -48,13 +48,20 @@ set_value() { # KEY VALUE: the line must exist already (a typo must not add a ne
   printf '%s\n' "$next" >"$env_file"
 }
 
+# Only the images whose tag changed are pulled: everything else in the stack is already on the VM,
+# and every extra pull is one more chance for the VM's network to drop a connection (the first
+# automatic deploy, 2026-12-02, failed pulling the API image an infra deploy had not changed).
+images=()
 pull() { # the VM's network drops some connections (first install, 2026-12-02): retry a few times
-  for attempt in 1 2 3 4 5; do
-    dc pull -q "$@" && return 0
-    step "pull failed (attempt $attempt), retrying"
-    sleep 5
+  local image attempt
+  for image in "${images[@]}"; do
+    for attempt in 1 2 3 4 5 6; do
+      docker pull -q "$image" >/dev/null && continue 2
+      step "pull of $image failed (attempt $attempt), retrying"
+      sleep $((attempt * 5))
+    done
+    return 1
   done
-  return 1
 }
 
 healthy() { # every given service (all when none) running and not unhealthy; one-shots exited 0
@@ -79,20 +86,23 @@ rollback() {
 case "$component" in
   api)
     services=(scripts-api scripts-worker)
-    set_value SERVERSCRIPTS_API_IMAGE "$REGISTRY/serverscripts.api:$sha"
+    images=("$REGISTRY/serverscripts.api:$sha")
+    set_value SERVERSCRIPTS_API_IMAGE "${images[0]}"
     ;;
   infra)
     services=()
     for name in sssd jupyterhub slurm devpi egress-log git-gateway storage-gateway; do
       key=$(tr 'a-z-' 'A-Z_' <<<"$name")_IMAGE
-      set_value "$key" "$REGISTRY/serverscripts-$name:$sha"
+      images+=("$REGISTRY/serverscripts-$name:$sha")
+      set_value "$key" "${images[-1]}"
     done
-    set_value EDGE_IMAGE "$REGISTRY/serverscripts-caddy:$sha"
+    images+=("$REGISTRY/serverscripts-caddy:$sha")
+    set_value EDGE_IMAGE "${images[-1]}"
     ;;
 esac
 
 step "$component: pulling $sha"
-pull "${services[@]}" || { cp -p "$backup" "$env_file"; die "cannot pull $component $sha; nothing changed"; }
+pull || { cp -p "$backup" "$env_file"; die "cannot pull $component $sha; nothing changed"; }
 step "$component: starting"
 # scripts-api and scripts-worker wait for scripts-migrate (depends_on: completed successfully).
 dc up -d "${services[@]}" || rollback "${services[@]}"
