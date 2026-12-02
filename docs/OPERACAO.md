@@ -106,6 +106,10 @@ nas seguintes. Nada é construído no servidor.
    - Na primeira vez, `sudo ~/exec-infra/infra/openbao-setup.sh`: guardar a chave de *unseal* que
      ele mostra no gerenciador de senhas, pôr `OPENBAO_ROLE_ID` no `deploy/.env` e rodar o
      `unlock.sh` de novo.
+   - **Imagens dos IDEs:** `sudo ~/exec-infra/infra/ide-images.sh <sha>`, com o SHA das imagens
+     do INFRA no `.env`. Baixa cada `serverscripts-ide-<nome>:<sha>` do ghcr e só converte para
+     `/srv/exec/images/ide-<nome>.sif` com o Apptainer da imagem do Slurm (nada é compilado na
+     VM; uns 10 a 20 minutos). Sem os `.sif`, o hub aceita a sessão mas o IDE não abre.
 9. **Conferir:** `sudo ~/exec-infra/infra/check.sh <seu usuário do authentik>`: serviços sem
    `unhealthy` e nenhum parado, a pessoa e os grupos `exec-proj-*` dela no `sssd`, o hub e a API
    respondendo pela borda e `https://PUBLIC_HOST:PUBLIC_PORT/healthz` com certificado válido.
@@ -125,8 +129,9 @@ nas seguintes. Nada é construído no servidor.
 1. A versão nova da imagem (API, front ou alguma deste repositório) é publicada pelo CI.
 2. PR neste repositório mudando a versão no `deploy/.env.example` e no `.env` do servidor.
 3. No servidor: `docker compose pull && docker compose up -d`.
-4. **Imagens dos IDEs:** valem só para sessões novas; sessões abertas continuam na versão em que
-   começaram.
+4. **Imagens dos IDEs:** `sudo ~/exec-infra/infra/ide-images.sh <sha novo>`. Valem só para
+   sessões novas; sessões abertas continuam na versão em que começaram (o `.sif` novo é gravado ao
+   lado e renomeado no fim).
 5. **Rollback:** voltar a versão no `.env` e `up -d`. Migrações de banco da API são sempre
    compatíveis com a versão anterior por uma versão.
 
