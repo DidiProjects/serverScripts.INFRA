@@ -56,12 +56,12 @@ if os.environ.get("HUB_AUTHENTICATOR", "oidc") == "oidc":
     # OAuth 2.0" button was a step with nothing to choose (production, 2026-12-03).
     c.GenericOAuthenticator.auto_login = True
     c.GenericOAuthenticator.login_service = "trem"
-
-# The error page says what a 403 on one's own session means and how to switch accounts.
-c.JupyterHub.template_paths = ["/etc/jupyterhub/templates"]
 else:
     # Tests: no logins at all, everything goes through the API token.
     c.JupyterHub.authenticator_class = "null"
+
+# The error page says what a 403 on one's own session means and how to switch accounts.
+c.JupyterHub.template_paths = ["/etc/jupyterhub/templates"]
 
 
 # --- Sessions as Slurm jobs ----------------------------------------------------------------------
@@ -198,6 +198,12 @@ export APPTAINERENV_NO_PROXY=pacotes,git-gateway,jupyterhub,localhost,127.0.0.1 
 # person's files stay at the project's top, where the IDE opens (EXEC_PROJECT_DIR).
 mkdir -p "$project_dir/.ide"
 export APPTAINERENV_EXEC_PROJECT_DIR=/home/{{project}}
+# What sizes itself by the machine sees the VM's cores (R's detectCores() said 16 in a 2-core
+# session, production 2026-12-03): OpenMP, BLAS and R's mclapply then start 16 threads or workers
+# on the session's cores and run slower. They read these, so they get the cores asked for.
+for var in OMP_NUM_THREADS OPENBLAS_NUM_THREADS MKL_NUM_THREADS NUMEXPR_MAX_THREADS VECLIB_MAXIMUM_THREADS MC_CORES; do
+  export "APPTAINERENV_${var}={{nprocs}}"
+done
 apptainer exec --containall --cleanenv \
   --bind "$project_dir:/home/{{project}}" --home "$project_dir/.ide:/home/{{project}}/.ide" \
   --pwd /home/{{project}} "${notice_bind[@]}" /srv/exec/images/ide-{{ide}}.sif {{cmd}}
