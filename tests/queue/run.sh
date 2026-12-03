@@ -433,6 +433,16 @@ reply=$(hub POST /users/ana/servers/teste '{"ide": "jupyter", "cpus": 1, "memory
 [ "${reply%% *}" != 201 ] && [ "${reply%% *}" != 202 ] || fail "hub accepted a memory option: $reply"
 hub DELETE /users/ana/servers/teste >/dev/null
 echo "ok: sessions ask for cores; a memory option is refused"
+# Another member's earlier session (root stands in for them) left in the shared .ide what Jupyter,
+# git and bash make for their owner alone. Every IDE of everyone else must still start: in
+# production a 0700 Jupyter runtime folder of the first member killed every other member's server
+# (2026-12-03).
+compose exec -T slurmd sh -c 'ide=/srv/exec/projects/teste/.ide
+  for d in "" /.local /.local/share /.local/share/jupyter /.cache /.cache/git; do
+    install -d -o root -g exec-proj-teste -m 2770 "$ide$d"
+  done
+  install -d -o root -g exec-proj-teste -m 2700 "$ide/.local/share/jupyter/runtime" "$ide/.cache/git/credential"
+  install -o root -g exec-proj-teste -m 0600 /dev/null "$ide/.bash_history"'
 # Hours as the scripts-api sends them: a float, fractions included.
 hub POST /users/ana/servers/teste '{"ide": "jupyter", "cpus": 1, "hours": 1.5, "qos": "normal", "account": "proj-teste"}' >/dev/null
 job=""
