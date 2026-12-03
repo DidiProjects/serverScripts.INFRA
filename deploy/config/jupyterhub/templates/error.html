@@ -1,0 +1,12 @@
+{% extends "templates/error.html" %}
+{#
+  A browser still signed in to the hub as someone else (a shared computer, a person with two
+  accounts) gets a 403 on its own session's link: say why, and offer to switch accounts.
+#}
+{% block error_detail %}
+  {{ super() }}
+  {% if status_code == 403 %}
+    <p>Esta sessão é de outra conta. O navegador ainda está conectado ao servidor com a conta anterior.</p>
+    <p><a class="btn btn-primary" href="{{ base_url }}logout">Sair e entrar com a conta certa</a></p>
+  {% endif %}
+{% endblock %}
