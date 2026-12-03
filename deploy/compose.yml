@@ -61,6 +61,8 @@ x-scripts: &scripts
     SMTP_PASSWORD_FILE: /run/secrets/smtp_password
     MAIL_FROM: ${MAIL_FROM:-}
     CORS_ORIGINS: ${CORS_ORIGINS:-}
+    # The Servidor in the shell, for invitation links (https); empty: invitations are refused.
+    WEB_PUBLIC_URL: ${WEB_PUBLIC_URL:-}
   depends_on:
     scripts-migrate:
       condition: service_completed_successfully
