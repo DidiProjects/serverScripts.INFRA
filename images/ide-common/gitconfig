@@ -2,9 +2,11 @@
 # and its per-project links): public repositories through the session's internet, when the person
 # turned it on; a session without internet reaches no remote at all. Private repositories ask for
 # the person's own credentials (a GitHub token), kept in memory for the session only: never in
-# the project's .ide, which every member shares.
+# the project's .ide, which every member shares. The cache's socket is in the session's private
+# /tmp: its default folder, ~/.cache/git/credential, is 0700 and in the shared home it was the
+# first member's alone.
 [credential]
-	helper = cache --timeout=43200
+	helper = cache --timeout=43200 --socket /tmp/git-credential-cache/socket
 # SSH needs a route the egress proxy does not offer; the same address over HTTPS works through it.
 [url "https://github.com/"]
 	insteadOf = git@github.com:

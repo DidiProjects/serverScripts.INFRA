@@ -34,6 +34,8 @@ done
 prompt=$(bash -i -c 'printf "%s|%s" "$PROMPT_COMMAND" "${PS1@P}"' 2>/dev/null)
 [ "${prompt%%|*}" = __exec_notice ] || fail "PROMPT_COMMAND is '${prompt%%|*}'"
 case "${prompt#*|}" in *@teste:*) ;; *) fail "the prompt is '${prompt#*|}'" ;; esac
+# Home is shared by the project's members: bash's history is one file per person.
+[ "$(bash -i -c 'printf %s "$HISTFILE"' 2>/dev/null)" = "$HOME/.bash_history.ana" ] || fail "the history file is not ana's own"
 
 # Node.js in every image (install.sh), npm from the internal mirror.
 case "$(node --version 2>/dev/null)" in v26.*) ;; *) fail "node is '$(node --version 2>&1)'" ;; esac
