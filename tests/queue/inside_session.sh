@@ -29,6 +29,12 @@ for target in slurmctld:6817 exec-node:6818 127.0.0.1:6818 jupyterhub:8000; do
   ! reach "${target%:*}" "${target#*:}" || fail "$target is reachable from the session"
 done
 
+# A terminal's prompt (notice.bashrc): who and in which project, and the session notices kept in
+# PROMPT_COMMAND. Apptainer's own PROMPT_COMMAND set "Apptainer> " and unset itself, notices with it.
+prompt=$(bash -i -c 'printf "%s|%s" "$PROMPT_COMMAND" "${PS1@P}"' 2>/dev/null)
+[ "${prompt%%|*}" = __exec_notice ] || fail "PROMPT_COMMAND is '${prompt%%|*}'"
+case "${prompt#*|}" in *@teste:*) ;; *) fail "the prompt is '${prompt#*|}'" ;; esac
+
 echo data >/home/teste/criado.txt || fail "cannot write in the project"
 [ "$(stat -c %g /home/teste/criado.txt)" = 20001 ] || fail "new file group is $(stat -c %g /home/teste/criado.txt)"
 [ "$(stat -c %a /home/teste/criado.txt)" = 660 ] || fail "new file mode is $(stat -c %a /home/teste/criado.txt)"

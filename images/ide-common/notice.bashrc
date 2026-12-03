@@ -8,4 +8,9 @@ __exec_notice() {
   __exec_notice_seen=$id
   printf '\n\033[1;33m%s\033[0m\n' "$message"
 }
-case ";${PROMPT_COMMAND:-};" in *";__exec_notice;"*) ;; *) PROMPT_COMMAND="__exec_notice${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;; esac
+# Apptainer's environment brings a PROMPT_COMMAND that sets PS1 to "Apptainer> " and then unsets
+# PROMPT_COMMAND: kept, it took the notices away after the first prompt and showed a prompt that
+# says nothing (production, 2026-12-03). The prompt says who and in which project, as on a server.
+PROMPT_COMMAND=__exec_notice
+__exec_project=${EXEC_PROJECT_DIR:-$HOME}
+PS1="\u@${__exec_project##*/}:\w\$ "

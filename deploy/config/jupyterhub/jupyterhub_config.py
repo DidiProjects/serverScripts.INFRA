@@ -52,6 +52,13 @@ if os.environ.get("HUB_AUTHENTICATOR", "oidc") == "oidc":
     c.GenericOAuthenticator.username_claim = "preferred_username"
     # Users are created by the scripts-api; login only opens servers that already exist.
     c.GenericOAuthenticator.allow_existing_users = True
+    # Straight to authentik, as the portal does: the hub's own page with a lone "Sign in with
+    # OAuth 2.0" button was a step with nothing to choose (production, 2026-12-03).
+    c.GenericOAuthenticator.auto_login = True
+    c.GenericOAuthenticator.login_service = "trem"
+
+# The error page says what a 403 on one's own session means and how to switch accounts.
+c.JupyterHub.template_paths = ["/etc/jupyterhub/templates"]
 else:
     # Tests: no logins at all, everything goes through the API token.
     c.JupyterHub.authenticator_class = "null"

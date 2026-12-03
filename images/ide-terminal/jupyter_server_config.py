@@ -23,6 +23,9 @@ c.ServerProxy.servers = {
             # tab title is fixed instead of following the running command.
             "--client-option",
             "titleFixed=Terminal",
+            # Closing the tab loses nothing (tmux keeps the shell), so no "Leave site?" dialog.
+            "--client-option",
+            "disableLeaveAlert=true",
             # One tmux session per server: a new tab, or the same tab after closing it,
             # attaches to it, and what was running is still there.
             "tmux",
