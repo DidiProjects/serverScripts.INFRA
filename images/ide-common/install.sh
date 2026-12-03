@@ -4,6 +4,18 @@
 set -euo pipefail
 here=$(dirname "$0")
 
+# Node.js in every session (decided 2026-12-03): the LTS line, pinned. Bump both together from
+# https://nodejs.org/dist/<version>/SHASUMS256.txt.
+NODE_VERSION=v26.14.0
+NODE_SHA256=a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c
+node_tgz=/tmp/node-$NODE_VERSION-linux-x64.tar.gz
+curl -fsSL -o "$node_tgz" "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-linux-x64.tar.gz"
+echo "$NODE_SHA256  $node_tgz" | sha256sum -c -
+mkdir -p /opt/node
+tar -xzf "$node_tgz" -C /opt/node --strip-components=1
+rm "$node_tgz"
+for bin in node npm npx corepack; do ln -sf "/opt/node/bin/$bin" "/usr/local/bin/$bin"; done
+
 python3 -m venv /opt/ide
 /opt/ide/bin/pip install --no-cache-dir -r "$here/requirements.txt" "$@"
 purelib=$(/opt/ide/bin/python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')

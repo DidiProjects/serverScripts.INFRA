@@ -35,6 +35,10 @@ prompt=$(bash -i -c 'printf "%s|%s" "$PROMPT_COMMAND" "${PS1@P}"' 2>/dev/null)
 [ "${prompt%%|*}" = __exec_notice ] || fail "PROMPT_COMMAND is '${prompt%%|*}'"
 case "${prompt#*|}" in *@teste:*) ;; *) fail "the prompt is '${prompt#*|}'" ;; esac
 
+# Node.js in every image (install.sh), npm from the internal mirror.
+case "$(node --version 2>/dev/null)" in v26.*) ;; *) fail "node is '$(node --version 2>&1)'" ;; esac
+[ "$(npm config get registry 2>/dev/null)" = http://pacotes:8080/npm/ ] || fail "npm registry is '$(npm config get registry 2>&1)'"
+
 echo data >/home/teste/criado.txt || fail "cannot write in the project"
 [ "$(stat -c %g /home/teste/criado.txt)" = 20001 ] || fail "new file group is $(stat -c %g /home/teste/criado.txt)"
 [ "$(stat -c %a /home/teste/criado.txt)" = 660 ] || fail "new file mode is $(stat -c %a /home/teste/criado.txt)"
