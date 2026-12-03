@@ -57,11 +57,13 @@ nas seguintes. Nada é construído no servidor.
      `serverscripts:admin`, provider LDAP + aplicação + outpost com a conta de bind `exec-sssd`
      (*uidStartNumber* `10000`, *gidStartNumber* `20000`: pessoas acima de 10000, a faixa do
      firewall das sessões, e os mesmos números que a scripts-api calcula), o cliente OIDC
-     `serverscripts-hub` do JupyterHub e a conta só leitura `scripts-api` com o token da API;
+     `serverscripts-hub` do JupyterHub, o grupo de acesso `serverscripts:user` e a conta
+     `scripts-api` com o token da API (lê pessoas e mantém os grupos-espelho dos projetos);
    - à mão: entrar no grupo `serverscripts:admin` (as telas de admin pedem também MFA) e, em
      *Outposts*, abrir o outpost **serverScripts LDAP** → *View Deployment Info* e copiar o token;
-   - cada projeto é um grupo `exec-proj-<slug>`, com os atributos opcionais `name` (nome exibido)
-     e `kind` (`individual` ou `team`); a scripts-api o descobre sozinha (`sync_members`).
+   - quem usa o Servidor entra no grupo `serverscripts:user`. Projetos são criados pelas pessoas na
+     plataforma, com convite por e-mail (decisão de 2026-12-03); a scripts-api mantém sozinha um
+     grupo-espelho `exec-proj-<slug>` por projeto para o `sssd`: não editar à mão.
 5. **Segredos**, em `/srv/exec/secrets/` (com o disco destravado), como root. Nenhum é colado em
    chat, issue ou commit. Dono e modo não importam: o `unlock.sh` deixa todos
    `root:exec-secrets 0440` a cada subida.
@@ -207,7 +209,7 @@ com a versão anterior por uma versão.
 | sessões paradas em "na fila" com servidor vazio | `scontrol show node`; tela Servidor | nó em `drain`? `scontrol update nodename=<n> state=resume` (ou "Liberar novas sessões") |
 | "Preparando pacotes" falha para todos | `/srv/exec/prep-logs/<projeto>/<sessão>.log` e `.json`; `pkg-proxy` | proxy/espelho fora ou sem internet |
 | IDE não abre depois de "pronta" | logs do `jupyterhub` e do job (`/srv/exec/slurm-logs`) | porta do IDE não registrada; ver o prólogo |
-| pessoa nova não vê o projeto | `getent group exec-proj-<slug>` dentro do `slurmd` | cache do `sssd` (`sss_cache -G`); grupo no authentik |
+| pessoa nova não vê o projeto | `getent group exec-proj-<slug>` dentro do `slurmd` | cache do `sssd` (`sss_cache -G`); a tarefa `reconcile_projects` da API recoloca o grupo-espelho em até 5 min |
 | disco de dados cheio | tela Projetos e retenção; `df -h /srv/exec` | projetos grandes, `pkg-cache`, espelhos do `git-gateway` |
 | alerta de saída | tela Auditoria › Saída | conferir com a pessoa; se for o caso, suspender o domínio |
 | plataforma fora depois de reboot | o disco não foi destravado | seção 2 |
