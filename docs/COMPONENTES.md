@@ -218,8 +218,11 @@ Todas:
   novo volta à mesma tela;
 - configuração só da imagem (`JUPYTER_CONFIG_DIR=/etc/jupyter`, `PYTHONNOUSERSITE=1`): um
   `~/.jupyter` na pasta do projeto não desfaz as travas;
-- configuradas para o espelho ou proxy de pacotes (`.Rprofile`, `pip.conf`, `.npmrc`) e para o
-  `git-gateway` (`url.<gateway>.insteadOf=https://github.com/`);
+- configuradas para o espelho ou proxy de pacotes (`.Rprofile`, `pip.conf`, `.npmrc`);
+- com git direto para o remoto (desde 2026-12-03): repositórios públicos pela internet da sessão,
+  quando a pessoa a liga; privados com a credencial da própria pessoa (token do GitHub), guardada
+  só em memória durante a sessão (`credential.helper=cache`), nunca na `.ide`, que todo membro do
+  projeto vê; endereços SSH viram HTTPS. Sem internet, nenhum remoto é alcançado;
 - com aviso de fim de sessão e de inatividade (decisão 12.23 do plano): o job escreve o aviso em
   `/run/exec/notice` e cada IDE o mostra (extensão no JupyterLab e no VS Code, `Rprofile.site` no
   RStudio, linha em todo terminal);
@@ -293,6 +296,11 @@ O que um projeto instala fica nele, para as próximas sessões, nunca na imagem 
   sem sessão: todas chegam a `pacotes` pelo mesmo endereço do nó.
 
 ### `git-gateway` (próprio, `services/git-gateway/`)
+
+> **Fora de uso desde 2026-12-03:** as sessões não são mais desviadas para ele (git direto, acima),
+> e a gerência de repositórios vinculados por projeto foi abandonada por ora. O serviço continua
+> no Compose até ser retirado.
+
 - **Faz:** Git por HTTP inteligente para as sessões (`http://git-gateway:8082/github.com/<dono>/
   <repo>.git`, porta liberada no firewall do nó), só com os repositórios vinculados ao projeto.
   Nas imagens, `/etc/gitconfig` reescreve `https://github.com/` (e `git@github.com:`) para o

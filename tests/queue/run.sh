@@ -775,44 +775,15 @@ grep -q '^/home/teste/.ide/.libs/python/.*/six.py$' <<<"$inside" && grep -q '^/h
   || fail "the session does not find the prepared packages: $inside"
 echo "ok: the preparation installs the list into the project's library, closed to others; the session finds it"
 
-# 16. Git (roadmap 3.3): the scripts-api links a repository to the project at the git-gateway;
-# from inside a session, as ana, GitHub addresses go to the gateway with the session's token: the
-# linked repository clones and takes a push, which reaches the upstream; a data file is refused
-# and never reaches it; a repository not linked is not served. The records reach the API.
-link_code=$(compose exec -T git-gateway python3 - <<'PY'
-import urllib.error, urllib.request
-token = open("/run/secrets/git_gateway_token").read().strip()
-request = urllib.request.Request("http://127.0.0.1:8083/v1/links/teste/org/app", data=b'{"mode": "read_write"}',
-                                 method="PUT", headers={"Authorization": f"Bearer {token}"})
-try:
-    print(urllib.request.urlopen(request, timeout=60).status)
-except urllib.error.HTTPError as error:
-    print(error.code, error.read().decode())
-PY
-)
-[ "$link_code" = 200 ] || fail "the git-gateway did not link org/app: $link_code"
+# 16. Git: straight to the remote, no git-gateway (decided 2026-12-03). In a session without
+# internet no remote is reachable; addresses are not rewritten to a gateway, SSH ones become HTTPS,
+# and credentials are cached in memory only.
 hub POST /users/ana/servers/teste '{"ide": "vscode", "cpus": 1, "hours": 1, "qos": "normal", "account": "proj-teste"}' >/dev/null
 wait_ready vscode
-git_job=$(compose exec -T slurmctld squeue -h -u ana -n sess-ana -o %i)
-inside=$(compose exec -T slurmd runuser -u ana -- sh -c "umask 0007; apptainer exec --containall --cleanenv \
-  --bind /srv/exec/projects/teste:/home/teste --home /srv/exec/projects/teste/.ide:/home/teste/.ide --pwd /home/teste --env EXEC_PROJECT_DIR=/home/teste --bind /run/exec-notice/$git_job:/run/exec:ro \
-  /srv/exec/images/ide-vscode.sif sh -s" <"$here/inside_git.sh" 2>&1 || true)
-[ "$(tail -1 <<<"$inside")" = git ] || { compose logs --tail 30 git-gateway >&2; fail "git inside the session: $inside"; }
-[ "$(compose exec -T fake-github git -C /srv/upstream/org/app.git log -1 --format=%s main)" = analysis ] \
-  || fail "the push did not reach the upstream, or the data file did"
-records=""
-for _ in $(seq 1 20); do
-  records=$(egress_events)
-  grep -q '"source":"git",[^}]*"block_reason":"not linked"' <<<"$records" && break
-  sleep 1
-done
-grep -q "^event ok .*\"job_id\":$git_job,\"source\":\"git\",\"destination\":\"github.com/org/app\",\"method\":\"push\",[^}]*\"files\":1,\"commits\":1,\"decision\":\"allowed\"" <<<"$records" \
-  || fail "no signed record of the allowed push with its job: $records"
-grep -q '"source":"git","destination":"github.com/org/app","method":"push",[^}]*"decision":"blocked","block_reason":"data file"' <<<"$records" \
-  || fail "the refused push was not recorded: $records"
-! grep -q -e analysis.py -e vendas <<<"$records" || fail "a git record carries a file name: $records"
+inside=$(compose exec -T slurmd runuser -u ana -- sh -c "umask 0007; apptainer exec --containall --cleanenv   --bind /srv/exec/projects/teste:/home/teste --home /srv/exec/projects/teste/.ide:/home/teste/.ide --pwd /home/teste --env EXEC_PROJECT_DIR=/home/teste   /srv/exec/images/ide-vscode.sif sh -s" <"$here/inside_git.sh" 2>&1 || true)
+[ "$(tail -1 <<<"$inside")" = git ] || fail "git inside the session: $inside"
 stop_session
-echo "ok: a session pushes to its project's linked repository through the git-gateway; data files and other repositories are refused"
+echo "ok: git goes straight to the remote, unreachable without internet; SSH addresses become HTTPS; credentials stay in memory"
 
 # 17. Files (roadmap 4.1): the storage-gateway, on its socket as the scripts-api calls it, acts as
 # the person from LDAP (through sssd, as the node): ana, a member, makes a folder and uploads a

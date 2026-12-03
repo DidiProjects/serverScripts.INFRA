@@ -1,22 +1,13 @@
 # shellcheck shell=sh
-# Run inside a session (VS Code image) as ana: GitHub addresses go to the git-gateway, which knows
-# the session by its job's token. A linked repository clones and takes a push; a data file is
-# refused; a repository not linked to the project is not served. Prints "git" when all hold.
+# Run inside a session without internet (VS Code image) as ana: git is configured to go straight to
+# the remote, which this session cannot reach. Prints "git" when all hold.
 set -u
 fail() { echo "GIT FAIL: $*"; exit 1; }
-cd /tmp || fail "no /tmp"
-export GIT_TERMINAL_PROMPT=0 GIT_AUTHOR_NAME=Ana GIT_AUTHOR_EMAIL=ana@example.org \
-  GIT_COMMITTER_NAME=Ana GIT_COMMITTER_EMAIL=ana@example.org
-git clone -q https://github.com/org/app app >/tmp/git.log 2>&1 || fail "clone: $(tail -3 /tmp/git.log)"
-cd app || fail "no clone"
-echo "print('ok')" >analysis.py
-git add analysis.py && git commit -qm analysis
-git push -q origin HEAD:main >/tmp/git.log 2>&1 || fail "push: $(tail -5 /tmp/git.log)"
-echo "a,b" >vendas.csv
-git add vendas.csv && git commit -qm data
-! git push -q origin HEAD:main >/tmp/git.log 2>&1 || fail "a data file was pushed"
-grep -q "data extension" /tmp/git.log || fail "data file refused without the reason: $(tail -5 /tmp/git.log)"
-cd /tmp || fail "no /tmp"
-! git clone -q https://github.com/org/other other >/tmp/git.log 2>&1 || fail "an unlinked repository was served"
-grep -q "not linked" /tmp/git.log || fail "unlinked repository refused without the reason: $(tail -3 /tmp/git.log)"
+export GIT_TERMINAL_PROMPT=0
+! git config --system --get-regexp '^url\..*insteadof' | grep -q git-gateway || fail "addresses still go to the git-gateway"
+[ "$(git config --system credential.helper)" = "cache --timeout=43200" ] || fail "credentials are not kept in memory only"
+git config --system --get-regexp '^url\.https://github\.com/\.insteadof' | grep -q 'git@github.com:' || fail "SSH addresses are not rewritten to HTTPS"
+! timeout 20 git ls-remote https://github.com/org/app >/tmp/git.log 2>&1 || fail "a remote was reached from a session without internet"
+grep -q "github.com" /tmp/git.log || fail "git did not try github.com: $(tail -2 /tmp/git.log)"
+! grep -q git-gateway /tmp/git.log || fail "git went to the git-gateway: $(tail -2 /tmp/git.log)"
 echo git

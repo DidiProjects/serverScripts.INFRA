@@ -1,10 +1,11 @@
-# Git in the sessions goes through the git-gateway (roadmap 3.3): GitHub addresses are rewritten to
-# it, and it knows the session by its job's token. Repositories not linked to the project are
-# refused there, and nothing else reaches GitHub.
-[url "http://git-gateway:8082/github.com/"]
-	insteadOf = https://github.com/
+# Git in the sessions goes straight to the remote (decided 2026-12-03, replacing the git-gateway
+# and its per-project links): public repositories through the session's internet, when the person
+# turned it on; a session without internet reaches no remote at all. Private repositories ask for
+# the person's own credentials (a GitHub token), kept in memory for the session only: never in
+# the project's .ide, which every member shares.
+[credential]
+	helper = cache --timeout=43200
+# SSH needs a route the egress proxy does not offer; the same address over HTTPS works through it.
+[url "https://github.com/"]
 	insteadOf = git@github.com:
 	insteadOf = ssh://git@github.com/
-[credential "http://git-gateway:8082"]
-	helper = /opt/ide/libexec/git-credential-exec
-	useHttpPath = false
