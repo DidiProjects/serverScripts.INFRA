@@ -258,8 +258,8 @@ O que um projeto instala fica nele, para as próximas sessões, nunca na imagem 
   terminal o ativa (`libs.bashrc`) e o JupyterLab só oferece o kernel "Python (projeto)", que
   roda dele. O ambiente do servidor (`/opt/ide`) continua fora do alcance do projeto.
 - **R:** `R_LIBS_USER=~/.libs/r/<versão>` (`Renviron.site`), primeiro no `.libPaths()`.
-- **npm:** instalações globais em `~/.libs/node` (`NPM_CONFIG_PREFIX`). As imagens ainda não
-  trazem Node.
+- **npm:** instalações globais em `~/.libs/node` (`NPM_CONFIG_PREFIX`). Todas as imagens
+  trazem o Node LTS em `/opt/node`, com versão e checksum fixados no `ide-common/install.sh`.
 
 ### Preparação de pacotes (`images/slurm/prep.sh`)
 - **O que é:** o script do job que a scripts-api submete como a pessoa, na partição `prep`, antes

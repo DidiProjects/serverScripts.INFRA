@@ -13,7 +13,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # rocker's "rstudio" user and the base "ubuntu" user are removed: a session sees no home but its
 # project's.
 RUN --mount=type=bind,from=shared,target=/tmp/shared \
-    /tmp/shared/apt.sh python3 python3-venv git \
+    /tmp/shared/apt.sh python3 python3-venv git ca-certificates curl \
  && for u in rstudio ubuntu; do if id "$u" >/dev/null 2>&1; then userdel --remove "$u" 2>/dev/null; fi; done
 
 RUN --mount=type=bind,from=common,target=/tmp/ide-common \
