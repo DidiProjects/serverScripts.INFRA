@@ -43,24 +43,20 @@ fi
 
 ides=()
 if [ "$component" = infra ]; then
-  # The IDE images worth converting: the ones whose files changed since the version in service
-  # (the tag deploy/.env pins for the Slurm image). Unknown or unrelated history: all of them.
-  previous=$("${vm[@]}" "sudo sed -n 's/^SLURM_IMAGE=.*://p' ~/$VM_DIR/deploy/.env" | tail -n 1)
-  if [[ "$previous" =~ ^[0-9a-f]{40}$ ]] && git -C "$CLONE" merge-base --is-ancestor "$previous" "$sha" 2>/dev/null; then
-    changed=$(git -C "$CLONE" diff --name-only "$previous" "$sha" -- images/)
-    if grep -qE '^images/(ide-common|shared)/' <<<"$changed"; then
-      ides=()
-    else
-      for ide in jupyter rstudio vscode terminal; do
-        grep -q "^images/ide-$ide/" <<<"$changed" && ides+=("$ide")
-      done
-      [ ${#ides[@]} -gt 0 ] || ides=(-)
+  # Each IDE against the version its own .sif came from, which IDE_IMAGES records only once the
+  # conversion finished: a stack version is no proof (a deploy cut off mid-conversion, 2026-12-03,
+  # left the stack on one version and the terminal never converted). An IDE converts when it has
+  # no entry, an unknown or unrelated tag, or its files (or the shared ones) changed since.
+  converted=$("${vm[@]}" "sudo sed -n 's/^IDE_IMAGES=//p' ~/$VM_DIR/deploy/.env" | tail -n 1)
+  for ide in jupyter rstudio vscode terminal; do
+    previous=$(sed -nE "s/.*\"$ide\": *\"[^\"]*:([0-9a-f]{40})\".*/\1/p" <<<"$converted")
+    if [ -z "$previous" ] || ! git -C "$CLONE" merge-base --is-ancestor "$previous" "$sha" 2>/dev/null ||
+      [ -n "$(git -C "$CLONE" diff --name-only "$previous" "$sha" -- "images/ide-$ide" images/ide-common images/shared)" ]; then
+      ides+=("$ide")
     fi
-    case "${ides[*]}" in -) which=none ;; "") which=all ;; *) which="${ides[*]}" ;; esac
-    step "IDE images to convert since ${previous:0:7}: $which"
-  else
-    step "no known version in service: converting every IDE image"
-  fi
+  done
+  [ ${#ides[@]} -gt 0 ] || ides=(-)
+  step "IDE images to convert: $([ "${ides[*]}" = - ] && echo none || echo "${ides[*]}")"
 fi
 
 step "running the deploy inside the VM"

@@ -140,15 +140,16 @@ seu, `deploy.yml`, que vai direto ao servidor):
 4. Na VM, como root, `infra/deploy.sh`:
    - recusa se o disco de dados estiver trancado (depois de um reboot, alguém roda `unlock.sh`;
      o deploy nunca abre o disco);
-   - um deploy por vez (`flock`), porque API e INFRA podem terminar juntos;
+   - um deploy por vez (`flock`), porque API e INFRA podem terminar juntos; e um merge novo na
+     `main` não cancela o deploy em andamento: o run novo espera;
    - muda **só as tags** no `deploy/.env` (`SERVERSCRIPTS_API_IMAGE`, ou as imagens deste
      repositório), puxa e sobe; para a API, as migrações rodam antes (`scripts-migrate`);
    - espera tudo saudável (5 min); se não ficar, **volta as tags anteriores** e o job falha;
-   - para `infra`, converte **só as imagens dos IDEs que mudaram** desde a versão no ar
-     (`deploy-vm.sh` compara pelo git: `images/ide-<nome>/` muda aquele IDE; `images/ide-common/`
-     ou `images/shared/` mudam todos; versão no ar desconhecida converte todos) e atualiza a entrada
-     deles em `IDE_IMAGES`. Valem só para sessões novas; as abertas continuam na versão em que
-     começaram;
+   - para `infra`, converte **só as imagens dos IDEs que mudaram**: `deploy-vm.sh` compara cada IDE
+     com a versão de que o `.sif` dele veio, registrada em `IDE_IMAGES` só quando a conversão
+     termina. Converte quando o IDE não tem entrada, quando a versão é desconhecida, ou quando
+     `images/ide-<nome>/`, `images/ide-common/` ou `images/shared/` mudaram desde ela. Valem só para
+     sessões novas; as abertas continuam na versão em que começaram;
    - apaga as imagens que nenhum container usa mais.
 
 **Ordem quando uma mudança atravessa repositórios:** a API antes do FRONT (o portal novo chamando
