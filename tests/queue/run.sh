@@ -760,9 +760,8 @@ status=$(compose exec -T slurmd cat /srv/exec/prep-logs/teste/s-prep.json)
 python3 - "$status" <<'PY' || fail "preparation status: $status"
 import json, sys
 s = json.loads(sys.argv[1])
-assert (s["state"], s["total"], s["installed"]) == ("partial", 4, 2), s
-assert sorted((f["runtime"], f["package"], f["reason"]) for f in s["failed"]) == [
-    ("node", "left-pad", "npm is not in this IDE"), ("r", "bad;name", "invalid name")], s
+assert (s["state"], s["total"], s["installed"]) == ("partial", 4, 3), s
+assert [(f["runtime"], f["package"], f["reason"]) for f in s["failed"]] == [("r", "bad;name", "invalid name")], s
 PY
 grep -q '^== r jsonlite' <<<"$prep_log" || fail "the preparation log has no package lines: $prep_log"
 # Symlinks (the venv's) always show rwx; only real files and folders count.
@@ -772,6 +771,7 @@ inside=$(compose exec -T slurmd runuser -u ana -- sh -c 'cd /tmp && apptainer ex
   --bind /srv/exec/projects/teste:/home/teste --home /srv/exec/projects/teste/.ide:/home/teste/.ide --pwd /home/teste --env EXEC_PROJECT_DIR=/home/teste /srv/exec/images/ide-vscode.sif bash -i -s' \
   <"$here/inside_prep.sh" 2>/dev/null || true)
 grep -q '^/home/teste/.ide/.libs/python/.*/six.py$' <<<"$inside" && grep -q '^/home/teste/.ide/.libs/r/' <<<"$inside" \
+  && grep -q '^/home/teste/.ide/.libs/node/lib/node_modules/left-pad/package.json$' <<<"$inside" \
   || fail "the session does not find the prepared packages: $inside"
 echo "ok: the preparation installs the list into the project's library, closed to others; the session finds it"
 
