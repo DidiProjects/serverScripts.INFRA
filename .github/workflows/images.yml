@@ -36,9 +36,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a PR cancels the older run; on main nothing is cancelled: the run carries the
+# deploy, and a merge landing during it cut a deploy off mid-way (2026-12-03, run 46993259724).
 concurrency:
   group: images-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   images:
