@@ -223,6 +223,11 @@ Todas:
   quando a pessoa a liga; privados com a credencial da própria pessoa (token do GitHub), guardada
   só em memória durante a sessão (`credential.helper=cache`), nunca na `.ide`, que todo membro do
   projeto vê; endereços SSH viram HTTPS. Sem internet, nenhum remoto é alcançado;
+- com o que é de uma pessoa só fora da home compartilhada (`.ide`): a pasta de execução do Jupyter
+  (`JUPYTER_RUNTIME_DIR`) e o socket do cache de credenciais do git ficam no `/tmp` da sessão,
+  privado do job; o histórico do bash é um arquivo por pessoa (`.bash_history.<usuário>`). Em
+  2026-12-03, a pasta de execução do Jupyter (0700) do primeiro membro derrubava a sessão de todos
+  os outros, em qualquer IDE;
 - com aviso de fim de sessão e de inatividade (decisão 12.23 do plano): o job escreve o aviso em
   `/run/exec/notice` e cada IDE o mostra (extensão no JupyterLab e no VS Code, `Rprofile.site` no
   RStudio, linha em todo terminal);

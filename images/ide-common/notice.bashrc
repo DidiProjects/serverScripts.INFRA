@@ -19,3 +19,6 @@ __exec_notice() {
 PROMPT_COMMAND=__exec_notice
 __exec_project=${EXEC_PROJECT_DIR:-$HOME}
 PS1="\u@${__exec_project##*/}:\w\$ "
+# Home is the project's .ide, shared by every member: one history file per person. Bash makes it
+# 0600, so a shared one was the first member's alone (production, 2026-12-03).
+HISTFILE=$HOME/.bash_history.$(id -un)

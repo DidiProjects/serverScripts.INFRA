@@ -197,6 +197,11 @@ export APPTAINERENV_NO_PROXY=pacotes,git-gateway,jupyterhub,localhost,127.0.0.1 
 # settings, history, the project's library .libs) go to its .ide folder, which is home; the
 # person's files stay at the project's top, where the IDE opens (EXEC_PROJECT_DIR).
 mkdir -p "$project_dir/.ide"
+# Jupyter makes its runtime folder (~/.local/share/jupyter/runtime) 0700: in the shared .ide it was
+# the first member's alone, and every other member's server then died on start, in every IDE
+# (production, 2026-12-03: hub 500 "Exception is not set", or "never showed up"). It goes to the
+# session's own /tmp, which --containall makes private to this job.
+export APPTAINERENV_JUPYTER_RUNTIME_DIR=/tmp/jupyter-runtime
 export APPTAINERENV_EXEC_PROJECT_DIR=/home/{{project}}
 # What sizes itself by the machine sees the VM's cores (R's detectCores() said 16 in a 2-core
 # session, production 2026-12-03): OpenMP, BLAS and R's mclapply then start 16 threads or workers
