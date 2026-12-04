@@ -1,0 +1,46 @@
+name: Deploy
+
+# A merge to main puts deploy/ (compose.yml, config/) and infra/ into the exec VM with the images
+# already in service: no build, no pull, no IDE conversion (docs/OPERACAO.md, section 3). New images
+# come only from the Images workflow, run by hand, which deploys them with this same version of
+# deploy/.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/**"
+      - "infra/**"
+      - ".github/workflows/deploy.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The same group as the Images deploy: one deploy into the VM at a time, none cut off.
+    concurrency:
+      group: deploy-exec-vm
+      cancel-in-progress: false
+    steps:
+      - name: Setup Tailscale
+        uses: tailscale/github-action@v2
+        with:
+          authkey: ${{ secrets.TAILSCALE_CLIENT_SECRET }}
+          tags: tag:github-actions
+
+      - name: Setup SSH
+        uses: webfactory/ssh-agent@v0.8.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      # The server's clone moves to main first, so the deploy-vm.sh that runs knows this version's
+      # modes (the first config deploy met a clone that only knew api and infra). A failed start puts
+      # the previous deploy/ files back and fails this job.
+      - name: Deploy
+        run: |
+          ssh -o StrictHostKeyChecking=no -p 1024 "diego@${{ vars.TAILSCALE_IP }}" \
+            "git -C projects/serverScripts.INFRA fetch -q origin main &&
+             git -C projects/serverScripts.INFRA merge -q --ff-only origin/main &&
+             projects/serverScripts.INFRA/infra/deploy-vm.sh config $GITHUB_SHA"
