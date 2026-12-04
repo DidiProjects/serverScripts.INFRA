@@ -264,12 +264,17 @@ echo "ok: job submitted through slurmrestd ran as ana"
 node_cpus=$(grep NODE_CPUS "$work/.env" | cut -d= -f2)
 per_cpu=$(( $(grep NODE_MEMORY_MB "$work/.env" | cut -d= -f2) / node_cpus ))
 big=$(submit --partition=ide --qos=normal --cpus-per-task=$((node_cpus + 2)) --output=/dev/null --wrap true)
+# Slurm names it BadConstraints (production, 16 cores on 14) or PartitionConfig (CI, 4 on 2,
+# 2026-12-04): either way the job never starts, and the scripts-api ends such a session.
 for _ in $(seq 1 30); do
   reason=$(compose exec -T slurmctld squeue -h -j "$big" -o %r)
-  [ "$reason" = BadConstraints ] && break
+  case "$reason" in BadConstraints | PartitionConfig) break ;; esac
   sleep 1
 done
-[ "$reason" = BadConstraints ] || fail "a job above the node waits for '$reason', expected BadConstraints"
+case "$reason" in
+  BadConstraints | PartitionConfig) ;;
+  *) fail "a job above the node waits for '$reason', expected BadConstraints or PartitionConfig" ;;
+esac
 body="{\"cpus_per_task\": 1, \"minimum_cpus\": 1, \"minimum_cpus_per_node\": 1,
   \"memory_per_cpu\": {\"set\": true, \"infinite\": false, \"number\": $per_cpu}}"
 reply=$(rest POST "/slurm/v0.0.45/job/$big" "$body")
