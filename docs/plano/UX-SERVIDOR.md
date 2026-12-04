@@ -112,7 +112,7 @@ mostra.
 ### 3.2 Opções do formulário
 
 - `GET /v1/session-options` (ou dentro de `/v1/me`): `cpus {min, max, default}`,
-  `duration {min, max, default}`, `memory_per_cpu_mb` (de `SESSION_MEMORY_MB_PER_CPU`), por pessoa
+  `duration {min, max, default}`, `memory_per_cpu_mb` (do nó de sessões no Slurm, `NODE_MEMORY_MB / NODE_CPUS`), por pessoa
   quando houver limites por classe.
 
 ### 3.3 Catálogo de IDEs
