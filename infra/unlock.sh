@@ -40,27 +40,55 @@ step "docker started"
 if [ -f "$DEPLOY_DIR/compose.yml" ] && [ -f "$DEPLOY_DIR/.env" ]; then
   docker compose --project-directory "$DEPLOY_DIR" up -d
   step "services up"
-  # OpenBao starts sealed: without it no project opens. The key is typed here, as the LUKS
-  # passphrase, and reaches bao through stdin, never a command line.
-  if docker compose --project-directory "$DEPLOY_DIR" ps --services --status running | grep -qx openbao; then
-    for _ in $(seq 1 30); do
-      docker compose --project-directory "$DEPLOY_DIR" exec -T openbao \
-        bao status -address=http://127.0.0.1:8200 >/dev/null 2>&1
-      [ $? -ne 1 ] && break
+  # OpenBao starts sealed after every reboot: without it no project's files open (500 on every
+  # listing). The key is typed here, as the LUKS passphrase, and reaches bao through stdin, never a
+  # command line.
+  dc() { docker compose --project-directory "$DEPLOY_DIR" "$@"; }
+  # bao status exits 0 unsealed, 2 sealed, 1 unreachable. Under set -e the sealed case killed this
+  # script silently right after "services up", so no reboot ever unsealed it (2026-12-04).
+  bao_state() {
+    local code=0
+    dc exec -T openbao bao status -address=http://127.0.0.1:8200 >/dev/null 2>&1 || code=$?
+    case "$code" in 0) echo unsealed ;; 2) echo sealed ;; *) echo down ;; esac
+  }
+  if grep -qx openbao <<<"$(dc ps --services --status running)"; then
+    state=down
+    for _ in $(seq 1 60); do
+      state=$(bao_state)
+      [ "$state" != down ] && break
       sleep 1
     done
-    if docker compose --project-directory "$DEPLOY_DIR" exec -T openbao \
-      bao status -address=http://127.0.0.1:8200 -format=json 2>/dev/null | grep -q '"sealed": true'; then
+    [ "$state" != down ] || die "OpenBao did not answer in 60 s: see 'docker compose logs openbao', then run this again"
+    for attempt in 1 2 3; do
+      [ "$state" = sealed ] || break
       read -rsp "unlock: OpenBao unseal key: " unseal_key
       echo
       # bao reads the key only from a terminal or its arguments: a shell inside the openbao
       # container reads it from stdin and hands it over there, where no job or session can see it.
-      printf '%s\n' "$unseal_key" | docker compose --project-directory "$DEPLOY_DIR" exec -T openbao \
-        sh -c 'read -r key; exec bao operator unseal -address=http://127.0.0.1:8200 "$key"' >/dev/null
+      printf '%s
+' "$unseal_key" | dc exec -T openbao         sh -c 'read -r key; exec bao operator unseal -address=http://127.0.0.1:8200 "$key"' >/dev/null 2>&1 ||
+        step "the key was refused (attempt $attempt of 3)"
       unset unseal_key
-      step "OpenBao unsealed"
-    fi
+      state=$(bao_state)
+    done
+    [ "$state" = unsealed ] || die "OpenBao is still sealed: project files stay closed until this runs again with the unseal key"
+    step "OpenBao unsealed"
+  else
+    die "the openbao service is not running: see 'docker compose ps'"
   fi
+
+  # Whatever failed while OpenBao was sealed comes back now; the platform is up only when every
+  # long-running service is.
+  for _ in $(seq 1 60); do
+    bad=$(dc ps -a --format '{{.Service}} {{.State}} {{if .Health}}{{.Health}}{{else}}-{{end}} {{.ExitCode}}' |
+      awk '$1 == "scripts-migrate" || $1 == "slurm-setup" { if (!($2 == "exited" && $4 == 0) && $2 != "running") print $1; next }
+           $2 != "running" || $3 == "unhealthy" || $3 == "starting" { print $1 }')
+    [ -z "$bad" ] && break
+    sleep 5
+  done
+  [ -z "$bad" ] || die "not healthy after 5 min: $(echo "$bad" | tr '
+' ' ')(docker compose ps; docker compose logs <service>)"
+  step "platform up: every service running and healthy"
 else
   step "no deploy/compose.yml or deploy/.env yet: nothing to start"
 fi
