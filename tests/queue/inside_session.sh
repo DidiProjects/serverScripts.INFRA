@@ -36,6 +36,8 @@ prompt=$(bash -i -c 'printf "%s|%s" "$PROMPT_COMMAND" "${PS1@P}"' 2>/dev/null)
 case "${prompt#*|}" in *@teste:*) ;; *) fail "the prompt is '${prompt#*|}'" ;; esac
 # Home is shared by the project's members: bash's history is one file per person.
 [ "$(bash -i -c 'printf %s "$HISTFILE"' 2>/dev/null)" = "$HOME/.bash_history.ana" ] || fail "the history file is not ana's own"
+# JupyterLab's and VS Code's terminals start $SHELL: bash, so /etc/bash.bashrc applies.
+[ "${SHELL:-}" = /bin/bash ] || fail "SHELL is '${SHELL:-}'"
 
 # Node.js in every image (install.sh), npm from the internal mirror.
 case "$(node --version 2>/dev/null)" in v26.*) ;; *) fail "node is '$(node --version 2>&1)'" ;; esac
