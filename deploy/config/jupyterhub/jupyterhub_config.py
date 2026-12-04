@@ -203,6 +203,9 @@ mkdir -p "$project_dir/.ide"
 # session's own /tmp, which --containall makes private to this job.
 export APPTAINERENV_JUPYTER_RUNTIME_DIR=/tmp/jupyter-runtime
 export APPTAINERENV_EXEC_PROJECT_DIR=/home/{{project}}
+# --cleanenv drops SHELL, and JupyterLab's terminal then ran /bin/sh: no /etc/bash.bashrc, so no
+# session notices, per-person history or completion (production, 2026-12-03).
+export APPTAINERENV_SHELL=/bin/bash
 # What sizes itself by the machine sees the VM's cores (R's detectCores() said 16 in a 2-core
 # session, production 2026-12-03): OpenMP, BLAS and R's mclapply then start 16 threads or workers
 # on the session's cores and run slower. They read these, so they get the cores asked for.

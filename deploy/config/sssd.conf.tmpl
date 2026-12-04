@@ -10,6 +10,10 @@ domains = exec
 # Local service users of the containers must never be shadowed by an LDAP entry.
 filter_users = root,slurm,slurmrestd,scripts-api,munge,mysql
 filter_groups = root,slurm,slurmrestd,scripts-api,munge,mysql
+# The containers read people and groups from sssd's shared memory cache, 300 s by default: a
+# session opened right after joining a project lacked its group for minutes (production,
+# 2026-12-03). 30 s, as the entries below.
+memcache_timeout = 30
 
 [domain/exec]
 id_provider = ldap
@@ -37,7 +41,7 @@ ldap_group_member = member
 # from LDAP may land on a system id, and the session firewall keys on uid >= 10000.
 min_id = 10000
 
-# New project members show up within a minute (docs/COMPONENTES.md).
-entry_cache_timeout = 60
+# New project members show up within a minute (docs/COMPONENTES.md): this, plus memcache_timeout.
+entry_cache_timeout = 30
 enumerate = false
 cache_credentials = false

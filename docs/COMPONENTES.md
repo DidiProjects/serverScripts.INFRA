@@ -76,7 +76,7 @@ Legenda de privilégios: **nenhum** = usuário não root, sistema de arquivos so
   `{"ok": false, "error": "<código>"}`, nunca com caminho.
 - **Como age como a pessoa:** confere por NSS (`sssd`) que a pessoa está no grupo
   `exec-proj-<slug>` e que a pasta do projeto é desse grupo; então a operação roda num processo
-  filho com `setpriv --reuid --regid --init-groups --no-new-privs` (`ops.py`): o kernel decide o que
+  filho com `setpriv --reuid --regid --groups=<gid do projeto> --no-new-privs` (`ops.py`): o kernel decide o que
   ela pode tocar, como numa sessão. Só o `destroy` roda como root.
 - **Caminhos:** relativos ao projeto, percorridos componente a componente com `O_NOFOLLOW`: um link
   simbólico criado numa sessão (`ln -s / x`) nunca é seguido. Recusa absolutos, `..`, `.`,
