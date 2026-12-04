@@ -1,22 +1,64 @@
 name: Deploy
 
-# A merge to main puts deploy/ (compose.yml, config/) and infra/ into the exec VM with the images
-# already in service: no build, no pull, no IDE conversion (docs/OPERACAO.md, section 3). New images
-# come only from the Images workflow, run by hand, which deploys them with this same version of
-# deploy/.
+# A merge to main is checked again (PRs need no approval: broken code can reach main) and then puts
+# deploy/ (compose.yml, config/) and infra/ into the exec VM with the images already in service: no
+# build, no pull, no IDE conversion (docs/OPERACAO.md, section 3).
+#
+# - lint: always (workflows, YAML, shell, Dockerfiles, compose.yml).
+# - queue: the queue test with the published :current images, when the merge touched what it
+#   exercises (compose.yml, deploy/config, the queue and LDAP tests).
+# - deploy: only when both passed (or the queue test had nothing to check). A merge that changed
+#   nothing in deploy/ restarts nothing.
+#
+# New images come only from the Images workflow, run by hand, which deploys them with this same
+# version of deploy/.
 on:
   push:
     branches: [main]
-    paths:
-      - "deploy/**"
-      - "infra/**"
-      - ".github/workflows/deploy.yml"
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
+  lint:
+    uses: ./.github/workflows/lint.yml
+
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      queue: ${{ steps.diff.outputs.queue }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # A merge of develop brings several commits: everything since the previous main is compared.
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+          else
+            changed=$(git ls-files)
+          fi
+          covered='^(deploy/compose\.yml|deploy/config/|tests/queue/|tests/ldap/|\.github/workflows/queue\.yml)'
+          if grep -Eq "$covered" <<<"$changed"; then
+            echo "queue=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "queue=false" >>"$GITHUB_OUTPUT"
+          fi
+
+  queue:
+    needs: changes
+    if: needs.changes.outputs.queue == 'true'
+    uses: ./.github/workflows/queue.yml
+
   deploy:
+    needs: [lint, queue]
+    if: >-
+      always() && needs.lint.result == 'success' &&
+      (needs.queue.result == 'success' || needs.queue.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # The same group as the Images deploy: one deploy into the VM at a time, none cut off.
