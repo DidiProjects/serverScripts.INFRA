@@ -97,7 +97,6 @@ SERVERSCRIPTS_API_IMAGE=$hub_image
 OPENBAO_ROLE_ID=queue-test
 AUTHENTIK_ISSUER=https://auth.invalid/application/o/trem/
 AUTHENTIK_URL=https://auth.invalid
-SESSION_MEMORY_MB_PER_CPU=512
 LLM_GID=20999
 PUBLIC_HOST=scripts.invalid
 PUBLIC_PORT=8443
@@ -258,6 +257,28 @@ id=$(sed -n 's/.*"job_id": *\([0-9]*\).*/\1/p' <<<"$reply" | head -1)
 out=$(compose exec -T slurmd cat /home/ana/rest.out)
 [ "$out" = ana ] || fail "REST job ran as '$out', expected ana"
 echo "ok: job submitted through slurmrestd ran as ana"
+
+# A waiting session's cores change through slurmrestd with the scripts-api's body (set_cpus). In
+# production (2026-12-04) a session asked for 16 cores on the 14-core node and was shrunk to 4 with
+# cpus_per_task alone: the job kept MinCPUsNode=16 and 16 cores' memory, and sat in BadConstraints.
+node_cpus=$(grep NODE_CPUS "$work/.env" | cut -d= -f2)
+per_cpu=$(( $(grep NODE_MEMORY_MB "$work/.env" | cut -d= -f2) / node_cpus ))
+big=$(submit --partition=ide --qos=normal --cpus-per-task=$((node_cpus + 2)) --output=/dev/null --wrap true)
+for _ in $(seq 1 30); do
+  reason=$(compose exec -T slurmctld squeue -h -j "$big" -o %r)
+  [ "$reason" = BadConstraints ] && break
+  sleep 1
+done
+[ "$reason" = BadConstraints ] || fail "a job above the node waits for '$reason', expected BadConstraints"
+body="{\"cpus_per_task\": 1, \"minimum_cpus\": 1, \"minimum_cpus_per_node\": 1,
+  \"memory_per_cpu\": {\"set\": true, \"infinite\": false, \"number\": $per_cpu}}"
+reply=$(rest POST "/slurm/v0.0.45/job/$big" "$body")
+grep -Eq '"errors": *\[\]' <<<"$reply" || fail "set_cpus answered: $reply"
+shown=$(compose exec -T slurmctld scontrol show job "$big" -o)
+grep -q 'MinCPUsNode=1 ' <<<"$shown" || fail "the shrunk job keeps its per-node minimum: $shown"
+grep -q "mem=${per_cpu}M" <<<"$shown" || fail "the shrunk job keeps its memory: $shown"
+[ "$(wait_job "$big")" = COMPLETED ] || fail "the shrunk job did not run"
+echo "ok: shrinking a waiting job's cores brings its memory along, and it runs"
 unset TOKEN
 
 # 5. Classes (plan 5.7): an AI batch (fundo, llm) holding the whole node gives way to a session

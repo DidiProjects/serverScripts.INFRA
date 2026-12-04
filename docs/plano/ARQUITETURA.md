@@ -599,6 +599,9 @@ sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
     verdade. Durante o desenvolvimento, o linkedinho não analisa enquanto testamos sessões pesadas.
     **Antes da produção**, a fase 8 é adiantada: a IA vira lote preemptível dentro da VM, o
     `trem-llm` é desligado e a VM cresce para ~100 GB.
+    **Atualização (2026-12-04):** o `trem-llm` foi desligado no servidor e a VM foi para **24 vCPUs e
+    108 GB**; o Slurm anuncia 22 núcleos e 103334 MB (4697 MB por núcleo), e o job do modelo de
+    ~80 GB cabe em 18 núcleos. A scripts-api lê esse tamanho do Slurm, sem valor próprio.
 21. **Nome dos grupos de projeto (2026-11-25):** `exec-proj-<slug>` no authentik, em vez de
     `exec:proj:<slug>`. O `:` separa os campos do formato de grupo POSIX: com ele, `getent group`
     falha ("Invalid argument") e `chown pessoa:grupo` fica ambíguo. Medido no teste de identidade
