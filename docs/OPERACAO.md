@@ -132,8 +132,8 @@ Três caminhos, e só um publica imagens:
 
 | O quê | Quando | O que faz | Tempo |
 |---|---|---|---|
-| PR para a `develop` (`images.yml`, `lint.yml`) | todo PR | lint; com `images/`, `services/`, `deploy/compose.yml`, `deploy/config/` ou `tests/` no PR, também build local, smoke, teste de fila e scan. **Nada é publicado** | ~13 min com o teste de fila |
-| Merge na `main` (`deploy.yml`) | merge que mexe em `deploy/` ou `infra/` | só a configuração: `deploy-vm.sh config <sha>`, com as imagens que já estão no ar | ~3 min |
+| Verificação (`images.yml`, `lint.yml`) | todo PR para a `develop` e todo merge na `main` (PR não exige aprovação: código com falha pode chegar à `main`) | lint; com `images/`, `services/`, `deploy/compose.yml`, `deploy/config/` ou `tests/` na mudança, também build local, smoke, teste de fila e scan. **Nada é publicado** | ~13 min com o teste de fila |
+| Merge na `main` (`deploy.yml`) | merge que mexe em `deploy/` ou `infra/` | só a configuração: `deploy-vm.sh config <sha>`, com as imagens que já estão no ar; roda junto com a verificação, sem esperá-la | menos de 1 min |
 | Imagens (`images.yml`, **manual**) | quando o admin roda (*Actions → Images → Run workflow*, na `main`) | build, smoke, scan, publicação com a tag do commit e `deploy-vm.sh infra <sha>` (imagens, configuração da mesma versão e IDEs que mudaram) | ~15 min |
 
 A API continua automática: cada merge na `main` da serverScripts.API publica a imagem dela e roda
