@@ -128,13 +128,18 @@ nas seguintes. Nada é construído no servidor.
 
 ## 3. Deploy de uma versão nova
 
-Três caminhos, e só um publica imagens:
+Três caminhos, e só um constrói e publica imagens:
 
 | O quê | Quando | O que faz | Tempo |
 |---|---|---|---|
-| Verificação (`images.yml`, `lint.yml`) | todo PR para a `develop` e todo merge na `main` (PR não exige aprovação: código com falha pode chegar à `main`) | lint; com `images/`, `services/`, `deploy/compose.yml`, `deploy/config/` ou `tests/` na mudança, também build local, smoke, teste de fila e scan. **Nada é publicado** | ~13 min com o teste de fila |
-| Merge na `main` (`deploy.yml`) | merge que mexe em `deploy/` ou `infra/` | só a configuração: `deploy-vm.sh config <sha>`, com as imagens que já estão no ar; roda junto com a verificação, sem esperá-la | menos de 1 min |
-| Imagens (`images.yml`, **manual**) | quando o admin roda (*Actions → Images → Run workflow*, na `main`) | build, smoke, scan, publicação com a tag do commit e `deploy-vm.sh infra <sha>` (imagens, configuração da mesma versão e IDEs que mudaram) | ~15 min |
+| PR para a `develop` (`lint.yml`, `queue.yml`) | todo PR | lint; com `deploy/compose.yml`, `deploy/config/` ou `tests/` no PR, também o teste de fila com as imagens publicadas `:current`. Sem build, nada publicado | ~1 min; ~15 min com o teste de fila |
+| Merge na `main` (`deploy.yml`) | todo merge (PR não exige aprovação: código com falha pode chegar à `main`) | lint; teste de fila com `:current` quando o merge mexe no que ele cobre; só se passarem, `deploy-vm.sh config <sha>`, com as imagens que já estão no ar | ~1 min; ~15 min com o teste de fila |
+| Imagens (`images.yml`, **manual**) | quando o admin roda (*Actions → Images → Run workflow*, na `main`) | build das 12 imagens, smoke, teste de fila e scan com elas, publicação com a tag do commit e `:current`, e `deploy-vm.sh infra <sha>` (imagens, configuração da mesma versão e IDEs que mudaram) | ~30 min |
+
+O teste de fila automático usa as imagens da última execução manual: uma mudança em `services/` ou
+`images/` só é testada com o código novo pelo workflow de imagens. Se um teste novo depende de
+imagem nova, ele falha no PR até o workflow de imagens rodar. A primeira vez, antes de existir
+`:current`, o teste de fila automático falha pedindo esse run.
 
 A API continua automática: cada merge na `main` da serverScripts.API publica a imagem dela e roda
 `deploy-vm.sh api <sha>`. O FRONT tem o seu `deploy.yml`, direto ao servidor.
