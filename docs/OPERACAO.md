@@ -128,26 +128,42 @@ nas seguintes. Nada é construído no servidor.
 
 ## 3. Deploy de uma versão nova
 
-**Automático, a cada merge na `main`** da serverScripts.API e deste repositório (o FRONT já tinha o
-seu, `deploy.yml`, que vai direto ao servidor):
+Três caminhos, e só um publica imagens:
 
-1. O CI testa e publica a imagem com a tag do commit. Na INFRA, o teste de fila (a stack inteira,
-   ~13 min) roda no PR para a `develop`; na `main` ficam build, smoke, scan e publicação.
-2. O job `deploy` entra no servidor físico pelo Tailscale (mesmas credenciais do deploy do FRONT) e
-   roda `~/projects/serverScripts.INFRA/infra/deploy-vm.sh api|infra <sha>`.
-3. `deploy-vm.sh` acha a VM pelo DHCP do libvirt (`virsh domifaddr exec`). Para `infra`, confere
-   que o commit está na `main`, avança o clone do servidor e copia `infra/` e `deploy/` daquele
-   commit para `~/exec-infra` na VM (`git archive`; o `.env` e os segredos não estão no
-   repositório e não são tocados).
-4. Na VM, como root, `infra/deploy.sh`:
+| O quê | Quando | O que faz | Tempo |
+|---|---|---|---|
+| PR para a `develop` (`images.yml`, `lint.yml`) | todo PR | lint; com `images/`, `services/`, `deploy/compose.yml`, `deploy/config/` ou `tests/` no PR, também build local, smoke, teste de fila e scan. **Nada é publicado** | ~13 min com o teste de fila |
+| Merge na `main` (`deploy.yml`) | merge que mexe em `deploy/` ou `infra/` | só a configuração: `deploy-vm.sh config <sha>`, com as imagens que já estão no ar | ~3 min |
+| Imagens (`images.yml`, **manual**) | quando o admin roda (*Actions → Images → Run workflow*, na `main`) | build, smoke, scan, publicação com a tag do commit e `deploy-vm.sh infra <sha>` (imagens, configuração da mesma versão e IDEs que mudaram) | ~15 min |
+
+A API continua automática: cada merge na `main` da serverScripts.API publica a imagem dela e roda
+`deploy-vm.sh api <sha>`. O FRONT tem o seu `deploy.yml`, direto ao servidor.
+
+**Mudança em `services/` ou `images/` só chega à produção quando o workflow de imagens roda.** O
+merge leva só a configuração. Uma configuração que depende de imagem nova vai junto com o workflow
+de imagens, que aplica a configuração da mesma versão.
+
+Por dentro:
+
+1. O job entra no servidor físico pelo Tailscale (mesmas credenciais do deploy do FRONT). No
+   `config`, primeiro avança o clone do servidor até a `main`, para rodar o `deploy-vm.sh` desta
+   versão.
+2. `deploy-vm.sh` acha a VM pelo DHCP do libvirt (`virsh domifaddr exec`). Para `infra` e `config`,
+   confere que o commit está na `main` e copia `infra/` e `deploy/` daquele commit para
+   `~/exec-infra` na VM (`git archive`; o `.env` e os segredos não estão no repositório e não são
+   tocados). No `config`, antes de copiar, guarda na VM os arquivos que vão ser substituídos.
+3. Na VM, como root, `infra/deploy.sh`:
    - recusa se o disco de dados estiver trancado (depois de um reboot, alguém roda `unlock.sh`;
      o deploy nunca abre o disco);
-   - um deploy por vez (`flock`), porque API e INFRA podem terminar juntos; e um merge novo na
-     `main` não cancela o deploy em andamento: o run novo espera;
-   - muda **só as tags** no `deploy/.env` (`SERVERSCRIPTS_API_IMAGE`, ou as imagens deste
-     repositório), puxa e sobe; para a API, as migrações rodam antes (`scripts-migrate`);
-   - espera tudo saudável (5 min); se não ficar, **volta as tags anteriores** e o job falha;
-   - para `infra`, converte **só as imagens dos IDEs que mudaram**: `deploy-vm.sh` compara cada IDE
+   - um deploy por vez (`flock`), e um deploy novo não cancela o que está em andamento: espera;
+   - `api` e `infra` mudam **só as tags** no `deploy/.env`, puxam e sobem; para a API, as migrações
+     rodam antes (`scripts-migrate`). Se não ficar tudo saudável em 5 min, **voltam as tags
+     anteriores** e o job falha;
+   - `config` não muda tag: recria o que mudou no `compose.yml` e reinicia os serviços que montam
+     um arquivo de `deploy/config/` que mudou (o compose não percebe mudança em arquivo montado).
+     Se não ficar saudável, **voltam os arquivos anteriores**. Mudança em `deploy/config/slurm`
+     reinicia o `slurmd`, e as sessões abertas caem;
+   - em `infra`, converte **só as imagens dos IDEs que mudaram**: `deploy-vm.sh` compara cada IDE
      com a versão de que o `.sif` dele veio, registrada em `IDE_IMAGES` só quando a conversão
      termina. Converte quando o IDE não tem entrada, quando a versão é desconhecida, ou quando
      `images/ide-<nome>/`, `images/ide-common/` ou `images/shared/` mudaram desde ela. Valem só para
@@ -168,8 +184,8 @@ uma rota que a API no ar ainda não tem responde 404; foi o que aconteceu com `/
 - a primeira vez, copiar `infra/deploy.sh` para a VM à mão (os seguintes chegam pelo próprio
   deploy de `infra`).
 
-**À mão**, se o CI não alcançar o servidor: `~/projects/serverScripts.INFRA/infra/deploy-vm.sh api
-<sha>` no servidor, ou `sudo ~/exec-infra/infra/deploy.sh api <sha>` na VM.
+**À mão**, se o CI não alcançar o servidor: `~/projects/serverScripts.INFRA/infra/deploy-vm.sh
+api|config|infra <sha>` no servidor, ou `sudo ~/exec-infra/infra/deploy.sh api <sha>` na VM.
 
 **Rollback:** rodar o deploy com o sha anterior. Migrações de banco da API são sempre compatíveis
 com a versão anterior por uma versão.

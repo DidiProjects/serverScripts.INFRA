@@ -193,7 +193,9 @@ dados) sobre o diretório cifrado.
 ## 8. Imagens e versões
 
 - Todas as imagens próprias são construídas no CI deste repositório e publicadas em
-  `ghcr.io/didiprojects/serverscripts-<nome>:<sha>`; as de terceiros são fixadas por *digest*.
+  `ghcr.io/didiprojects/serverscripts-<nome>:<sha>` só quando o admin roda o workflow de imagens à
+  mão; o merge na `main` leva só a configuração (OPERACAO, seção 3). As de terceiros são fixadas
+  por *digest*.
 - O `deploy/.env` fixa a versão de cada uma, inclusive `serverscripts.api` e
   `serverscripts.front`.
 - As imagens dos IDEs também são convertidas em `.sif` (Apptainer) no primeiro uso e guardadas em
