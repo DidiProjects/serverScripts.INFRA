@@ -1,0 +1,68 @@
+name: Queue
+
+# The queue test (tests/queue/run.sh: the whole stack from deploy/compose.yml) of this commit's
+# configuration and tests, run with the images already published as :current (the last manual Images
+# run) instead of building them: a PR into develop and a merge to main check deploy/ in minutes of
+# pulling, not a 12-image build. A change to images/ or services/ is tested with its new images only
+# by the Images workflow.
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - "deploy/compose.yml"
+      - "deploy/config/**"
+      - "tests/queue/**"
+      - "tests/ldap/**"
+      - ".github/workflows/queue.yml"
+  workflow_call:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: queue-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  queue:
+    runs-on: ubuntu-latest
+    env:
+      REGISTRY: ghcr.io/didiprojects
+      TAG: current
+      IMAGES: >-
+        slurm sssd jupyterhub ide-jupyter ide-rstudio ide-vscode ide-terminal devpi egress-log git-gateway
+        storage-gateway
+    steps:
+      - uses: actions/checkout@v4
+
+      # The IDE images, loaded into Docker and then converted to .sif, outgrow the runner's free
+      # disk (CI, 2026-11-26).
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          df -h /
+
+      # run.sh saves the IDE images from the local Docker (docker save): every image is pulled first.
+      - name: Pull the published images
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for name in $IMAGES; do
+            docker pull -q "$REGISTRY/serverscripts-$name:$TAG" >/dev/null ||
+              { echo "::error::no $REGISTRY/serverscripts-$name:$TAG: run the Images workflow once"; exit 1; }
+          done
+
+      - name: Queue test
+        env:
+          SSSD_IMAGE: ${{ env.REGISTRY }}/serverscripts-sssd:${{ env.TAG }}
+          JUPYTERHUB_IMAGE: ${{ env.REGISTRY }}/serverscripts-jupyterhub:${{ env.TAG }}
+          IDE_JUPYTER_IMAGE: ${{ env.REGISTRY }}/serverscripts-ide-jupyter:${{ env.TAG }}
+          IDE_RSTUDIO_IMAGE: ${{ env.REGISTRY }}/serverscripts-ide-rstudio:${{ env.TAG }}
+          IDE_VSCODE_IMAGE: ${{ env.REGISTRY }}/serverscripts-ide-vscode:${{ env.TAG }}
+          IDE_TERMINAL_IMAGE: ${{ env.REGISTRY }}/serverscripts-ide-terminal:${{ env.TAG }}
+          DEVPI_IMAGE: ${{ env.REGISTRY }}/serverscripts-devpi:${{ env.TAG }}
+          EGRESS_LOG_IMAGE: ${{ env.REGISTRY }}/serverscripts-egress-log:${{ env.TAG }}
+          GIT_GATEWAY_IMAGE: ${{ env.REGISTRY }}/serverscripts-git-gateway:${{ env.TAG }}
+          STORAGE_GATEWAY_IMAGE: ${{ env.REGISTRY }}/serverscripts-storage-gateway:${{ env.TAG }}
+        run: tests/queue/run.sh "$REGISTRY/serverscripts-slurm:$TAG"

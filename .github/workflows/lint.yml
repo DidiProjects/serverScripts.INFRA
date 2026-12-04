@@ -1,12 +1,12 @@
 name: Lint
 
-# Actions minutes are counted: a PR into develop is checked, and main again on merge. Pushes to
-# work branches and develop run nothing.
+# Actions minutes are counted: a PR into develop is checked, and main again on merge, where
+# deploy.yml calls this before deploying (PRs need no approval: broken code can reach main). Pushes
+# to work branches and develop run nothing.
 on:
   pull_request:
     branches: [develop]
-  push:
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
