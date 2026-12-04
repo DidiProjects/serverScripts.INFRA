@@ -120,9 +120,15 @@ nas seguintes. Nada é construído no servidor.
 
 1. Do servidor, `ssh ops@<ip>` (ou pelo Tailscale, depois de `sudo tailscale up` na VM), e
    `sudo ~/exec-infra/infra/unlock.sh`: pede a frase, monta `/srv/exec`, sobe o Docker e os
-   perfis de `COMPOSE_PROFILES`, e pede a chave de *unseal* do OpenBao.
+   perfis de `COMPOSE_PROFILES`, e pede a chave de *unseal* do OpenBao (até 3 tentativas).
    Antes disso, `/srv/exec` aparece vazio e `systemctl is-active docker` diz `inactive`: é o
    esperado.
+   O script só termina bem com `unlock: platform up: every service running and healthy`. Qualquer
+   outro fim é um erro que diz o que falta. O mais importante: com o OpenBao selado, nenhum
+   arquivo de projeto abre (a tela de arquivos mostra "Algo deu errado no servidor"). Rodar o
+   `unlock.sh` de novo é sempre seguro: pula o que já está feito e pede só o que falta.
+   Até 2026-12-04 o script morria em silêncio logo depois de "services up", sem pedir a chave do
+   OpenBao, e o sistema ficava sem arquivos até alguém perceber.
 2. Sessões que estavam abertas foram encerradas pelo reboot; a API as marca como `failed` e avisa as
    pessoas. Sessões agendadas cujo horário passou durante a parada também são avisadas.
 
