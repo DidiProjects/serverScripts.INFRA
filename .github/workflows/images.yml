@@ -1,19 +1,30 @@
 name: Images
 
 # images/docker-bake.hcl builds every image together, so the ones that extend others (jupyterhub on
-# slurm) get them in order and share one cache. PRs build, smoke-test, run the queue test and scan;
-# main builds, smoke-tests, scans and publishes ghcr.io/didiprojects/serverscripts-<name>:<sha>, the
-# tag deploy/.env pins. The queue test (13 of a main run's 27 minutes, 2026-12-02) runs on the PR
-# only: every change reaches develop through one, and main gets develop's code.
-# Nothing is ever built on the server.
-
-# Actions minutes are counted: a PR into develop is checked; nothing is published from it. Images are
-# published only when the admin runs this workflow by hand on main (2026-12-04: every merge to main
-# rebuilt, scanned and published all 12 images, ~20 min, even when only compose.yml changed). A
+# slurm) get them in order and share one cache. Nothing is ever built on the server.
+#
+# - PR into develop and push to main: build on the runner, smoke-test, queue test, scan. Nothing is
+#   published. main is checked again because PRs need no approval: broken code can reach it.
+# - Run by hand on main: build, smoke-test, scan, publish ghcr.io/didiprojects/serverscripts-<name>:<sha>
+#   (the tag deploy/.env pins) and deploy it. No queue test: that commit was checked on its push.
+#
+# Publishing images is the admin's call, never a merge's (2026-12-04: every merge to main rebuilt,
+# scanned, published and deployed all 12 images, ~30 min, even when only compose.yml changed). A
 # merge to main deploys deploy/ alone (deploy.yml), with the images already in service.
 on:
   pull_request:
     branches: [develop]
+    paths:
+      - "images/**"
+      - "services/**"
+      - "deploy/compose.yml"
+      - "deploy/config/**"
+      - "tests/queue/**"
+      - "tests/ldap/**"
+      - ".github/workflows/images.yml"
+      - ".trivyignore"
+  push:
+    branches: [main]
     paths:
       - "images/**"
       - "services/**"
@@ -83,7 +94,7 @@ jobs:
 
       # The whole stack on the runner's cgroup v2, like the exec VM.
       - name: Queue test
-        if: github.event_name == 'pull_request'
+        if: github.event_name != 'workflow_dispatch'
         env:
           SSSD_IMAGE: ${{ env.REGISTRY }}/serverscripts-sssd:${{ env.TAG }}
           JUPYTERHUB_IMAGE: ${{ env.REGISTRY }}/serverscripts-jupyterhub:${{ env.TAG }}
