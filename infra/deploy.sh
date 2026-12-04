@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# Puts a version CI published into service. Runs inside the VM, as root; infra/deploy-vm.sh calls
-# it from the physical server after each merge to main (docs/OPERACAO.md, section 3):
+# Puts a version into service. Runs inside the VM, as root; infra/deploy-vm.sh calls it from the
+# physical server (docs/OPERACAO.md, section 3):
 #
 #   sudo infra/deploy.sh api <sha>                 the scripts-api and its worker (migrations first)
-#   sudo infra/deploy.sh infra <sha> [ide... | -]  this repository's images, then the IDE images
-#                                                  named (all when none, none with -)
+#   sudo infra/deploy.sh infra <sha> [ide... | -]  this repository's images (the manual Images
+#                                                  workflow), then the IDE images named (all when
+#                                                  none, none with -)
+#   sudo infra/deploy.sh config <sha> <backup.tar> deploy/ as of <sha> (a merge to main), with the
+#                                                  images already in service
 #
-# Only image tags in deploy/.env change. If the services do not come up healthy, the previous
-# tags go back and the script fails (migrations are compatible with the previous version, so the
-# old API runs on the new schema). Nothing is built here.
+# api and infra change only image tags in deploy/.env; if the services do not come up healthy, the
+# previous tags go back and the script fails (migrations are compatible with the previous version,
+# so the old API runs on the new schema). config changes no tag: it recreates what compose.yml
+# changed and restarts the services that mount a changed file; if they do not come up healthy, the
+# files in <backup.tar> (deploy-vm.sh took them before copying) go back. Nothing is built here.
 set -euo pipefail
 
 EXEC_ROOT=${EXEC_ROOT:-/srv/exec}
@@ -24,9 +29,14 @@ dc() { docker compose --project-directory "$DEPLOY_DIR" "$@"; }
 [ "$(id -u)" -eq 0 ] || die "run as root"
 component=${1:-}
 sha=${2:-}
-usage() { die "usage: deploy.sh api <sha> | deploy.sh infra <sha> [ide... | -]  (sha: 40 characters)"; }
-case "$component" in api | infra) ;; *) usage ;; esac
+usage() { die "usage: deploy.sh api <sha> | infra <sha> [ide... | -] | config <sha> <backup.tar>  (sha: 40 characters)"; }
+case "$component" in api | infra | config) ;; *) usage ;; esac
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || usage
+if [ "$component" = config ]; then
+  previous_files=${3:-}
+  [ -f "$previous_files" ] && [ $# -eq 3 ] || usage
+  set -- "$1" "$2"
+fi
 # The IDE images to convert, infra only: deploy-vm.sh names the ones that changed since the version
 # in service; "-" means none (a merge that touched no IDE image skips minutes of conversion).
 ides=("${@:3}")
@@ -97,6 +107,48 @@ rollback() {
   dc up -d "$@" || true
   die "$component $sha did not come up healthy; the previous version is back"
 }
+
+if [ "$component" = config ]; then
+  root=$(dirname "$DEPLOY_DIR")
+  before=$(mktemp -d)
+  trap 'rm -rf "$before" "$backup" "$previous_files"' EXIT
+  tar -xf "$previous_files" -C "$before"
+  # A mounted file that changed reaches its container only on a restart: compose recreates a
+  # service when its definition changes, not when a file it mounts does.
+  changed=()
+  while IFS= read -r -d '' file; do
+    cmp -s "$root/$file" "$before/$file" || changed+=("$root/$file")
+  done < <(cd "$root" && find deploy/config -type f -print0)
+  while IFS= read -r -d '' file; do
+    [ -e "$root/$file" ] || changed+=("$root/$file")
+  done < <(cd "$before" && find deploy/config -type f -print0 2>/dev/null)
+  restart=()
+  if [ ${#changed[@]} -gt 0 ]; then
+    mapfile -t restart < <(dc config --format json | python3 -c '
+import json, sys
+changed = sys.argv[1:]
+for name, service in json.load(sys.stdin)["services"].items():
+    for volume in service.get("volumes", []):
+        source = volume.get("source", "")
+        if volume.get("type") == "bind" and any(f == source or f.startswith(source.rstrip("/") + "/") for f in changed):
+            print(name)
+            break
+' "${changed[@]}")
+  fi
+  config_back() {
+    step "putting the previous deploy/ files back"
+    tar -xf "$previous_files" -C "$root"
+    dc up -d || true
+    [ ${#restart[@]} -eq 0 ] || dc restart "${restart[@]}" || true
+    die "config $sha did not come up healthy; the previous files are back"
+  }
+  step "config: files changed: ${#changed[@]}; services to restart: ${restart[*]:-none}"
+  dc up -d || config_back
+  [ ${#restart[@]} -eq 0 ] || dc restart "${restart[@]}" || config_back
+  healthy || config_back
+  step "config: $sha is up and healthy"
+  exit 0
+fi
 
 case "$component" in
   api)
