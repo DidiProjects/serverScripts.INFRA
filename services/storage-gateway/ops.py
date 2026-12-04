@@ -1,5 +1,5 @@
 """The file operations of the storage-gateway, run in a child process already reduced to the person
-(setpriv --reuid --regid --init-groups): the kernel decides what they may touch.
+(setpriv --reuid --regid --groups=<project gid>): the kernel decides what they may touch.
 
 Paths are relative to the project's root and walked one component at a time with O_NOFOLLOW, so a
 symbolic link a member made in a session (ln -s / x) is never followed: every operation stays in

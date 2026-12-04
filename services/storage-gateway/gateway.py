@@ -77,9 +77,10 @@ class Refused(Exception):
         self.code = code
 
 
-def member(slug: str, username: str) -> tuple[int, int]:
-    """(uid, gid) of a member of the project, or Refused. Membership is the group's, through NSS;
-    the folder must be the group's too, so a stray folder never becomes reachable."""
+def member(slug: str, username: str) -> tuple[int, int, int]:
+    """(uid, gid, the project's gid) of a member of the project, or Refused. Membership is the
+    group's, through NSS; the folder must be the group's too, so a stray folder never becomes
+    reachable."""
     if not _SLUG.match(slug or "") or not _USER.match(username or ""):
         raise Refused("invalid_request")
     try:
@@ -95,7 +96,7 @@ def member(slug: str, username: str) -> tuple[int, int]:
         raise Refused("not_found") from None
     if folder.st_gid != group.gr_gid or not os.path.isdir(PROJECTS / slug) or os.path.islink(PROJECTS / slug):
         raise Refused("not_found")
-    return person.pw_uid, person.pw_gid
+    return person.pw_uid, person.pw_gid, group.gr_gid
 
 
 def encrypted(slug: str) -> bool:
@@ -210,13 +211,16 @@ def _limit(request: dict, required: bool) -> int | None:
     return value
 
 
-def run(op: str, request: dict, as_person: tuple[str, int, int] | None, body: bytes = b"") -> dict:
+def run(op: str, request: dict, as_person: tuple[int, int, int] | None, body: bytes = b"") -> dict:
     """Runs one operation in a child: as the person (setpriv), or as root for destroy."""
     command = [sys.executable, "-I", OPS_SCRIPT]
     if as_person is not None:
-        username, uid, gid = as_person
-        command = ["setpriv", f"--reuid={uid}", f"--regid={gid}", "--init-groups", "--reset-env",
-                   "--no-new-privs", "--", *command]
+        uid, gid, project_gid = as_person
+        # Only the project's group, just checked by member(); --init-groups read the person's
+        # groups from sssd's memory cache, up to 5 min old, and refused a new project's member
+        # (production, 2026-12-03). It also kept the person's other projects reachable here.
+        command = ["setpriv", f"--reuid={uid}", f"--regid={gid}", f"--groups={project_gid}",
+                   "--reset-env", "--no-new-privs", "--", *command]
     line = json.dumps({"op": op, **request}).encode() + b"\n"
     done = subprocess.run(command, input=line + body, capture_output=True, timeout=TIMEOUT, check=False)
     try:
@@ -271,12 +275,12 @@ class Handler(BaseHTTPRequestHandler):
             # could be logged or echoed.
             key = self.headers.get("X-Project-Key")
             if op in PERSON_OPS:
-                uid, gid = member(slug, username)
+                uid, gid, project_gid = member(slug, username)
                 if op in CIPHERTEXT_OPS:
-                    reply = run(op, {**request, "root": str(PROJECTS / slug)}, (username, uid, gid), body)
+                    reply = run(op, {**request, "root": str(PROJECTS / slug)}, (uid, gid, project_gid), body)
                 else:
                     with plaintext(slug, key) as root:
-                        reply = run(op, {**request, "root": str(root)}, (username, uid, gid), body)
+                        reply = run(op, {**request, "root": str(root)}, (uid, gid, project_gid), body)
             elif op == "create":
                 if not _SLUG.match(slug or "") or not key:
                     raise Refused("invalid_request")
