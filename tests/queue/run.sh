@@ -498,6 +498,11 @@ who=$(compose exec -T slurmd ps -o user= -C jupyterhub-singleuser 2>/dev/null | 
 [ -z "$who" ] || [ "$who" = ana ] || fail "the IDE runs as '$who'"
 open_ide /lab JupyterLab
 echo "ok: JupyterLab runs in ana's job and answers through the hub's proxy"
+# The job's batch script gives the session SHELL (jupyterhub_config.py): JupyterLab's terminal
+# starts it, and without it ran /bin/sh, outside /etc/bash.bashrc (production, 2026-12-03).
+shell=$(compose exec -T slurmd sh -c 'for p in $(pgrep -f jupyterhub-singleuser); do tr "\0" "\n" </proc/$p/environ | grep "^SHELL="; done' | head -1 || true)
+[ "$shell" = SHELL=/bin/bash ] || fail "the session's SHELL is '$shell'"
+echo "ok: the session's shell is bash"
 
 # 9. Confinement (roadmap 2.4): from inside the session, as ana, with the job's exact Apptainer
 # call. Only the project folder is there, as home; the node, Slurm, munge and Docker are not.

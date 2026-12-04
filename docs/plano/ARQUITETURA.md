@@ -131,7 +131,7 @@ sistema comuns (GDAL, PROJ). O `slurmd` as converte em `.sif` e guarda em cache.
   `--containall`, a pasta do projeto como home e nenhuma outra pasta do servidor.
 - **storage-gateway separado da API:** a API age em nome de qualquer usuário, e isso precisa de uma
   superfície mínima. O gateway lista, recebe em partes, renomeia, move e apaga, sempre com
-  `setpriv --reuid=<uid> --regid=<gid> --init-groups`. Ele **não tem operação de leitura de
+  `setpriv --reuid=<uid> --regid=<gid> --groups=<gid do projeto>`. Ele **não tem operação de leitura de
   conteúdo**: a interface de Arquivos não consegue devolver uma base, nem se a API errar.
 - **Caddy na VM, com o Pangolin só repassando TCP (decisão 12.2):** o TLS termina na VM. A VPS do
   Pangolin, compartilhada e administrada por terceiros, só vê bytes criptografados. O serviço usa
