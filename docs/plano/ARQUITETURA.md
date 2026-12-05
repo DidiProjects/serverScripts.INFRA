@@ -360,17 +360,29 @@ serviço.
 
 **Fluxo.**
 
-1. O serviço pede `POST /v1/services` com imagem, CPUs, tempo. A `scripts-api` confere o cadastro,
-   escolhe uma porta livre da faixa de serviços e submete o job na partição `svc`, como a conta de
-   serviço do cliente (uid ≥ 10000, sem projeto montado).
+1. O serviço pede `POST /v1/services` com imagem, CPUs e o **período** da sessão. A `scripts-api`
+   confere o cadastro, escolhe uma porta livre da faixa de serviços e submete o job na partição
+   `svc`, classe **`normal`**, como a conta de serviço do cliente (uid ≥ 10000, sem projeto
+   montado), com o período como limite de tempo do job. O pedido é "assim que possível": o job
+   espera na fila como a sessão de uma pessoa. Para a LLM, o pedido inicial é de **1 h**.
 2. O job roda a imagem em Apptainer (`--containall`, sem `/srv`, sem rede de saída) com `$PORT`.
 3. A `scripts-api` testa a rota de saúde e publica `service.state_changed`
    (`starting` → `running` → `ended`), também em `GET /v1/services/{id}`.
 4. O serviço fala com a sessão em `/v1/services/{id}/http/{caminho}`: a `scripts-api` repassa
    método, corpo e resposta com *streaming* (SSE e respostas longas da LLM), **sempre para o nó e a
    porta que ela mesma reservou** para aquele id; nada da requisição escolhe o destino.
-5. Cada chamada repassada conta como atividade; sem chamadas pelo tempo do cadastro, a sessão é
-   encerrada. `DELETE /v1/services/{id}` encerra antes.
+5. A sessão **não fica sempre aberta**: termina no fim do período ou antes, se ficar ociosa. Cada
+   chamada repassada conta como atividade; sem chamadas pelo tempo de inatividade do cadastro, a
+   `scripts-api` encerra o job e libera os núcleos. `DELETE /v1/services/{id}` encerra antes.
+6. Esperar a fila, o modelo subir e a sessão acabar é problema de quem consome: a trem.API (e o
+   linkedinho, que usa a LLM por ela) trata "ainda subindo", "encerrada" e pede uma sessão nova
+   quando precisar.
+
+**Pesos do modelo.** Fora da imagem, em `/srv/exec/models` no disco cifrado da VM, montados **só
+leitura** na sessão de serviço e em nenhuma outra. O arquivo entra por operação do admin na VM
+(como as demais, sem nada construído no servidor), com o *hash* conferido; o cadastro do cliente
+diz quais modelos a imagem pode montar. A sessão continua sem rede de saída, então não baixa pesos
+por conta própria.
 
 **Entrada da trem.API, sem a VPS.** A trem.API roda no servidor físico, que alcança a VM pela rede
 do libvirt. O `edge` (Caddy) ganha um segundo endereço, publicado **só no IP da VM nessa rede**
@@ -389,9 +401,9 @@ IP de origem (`192.168.122.1`); a separação entre a trem e os demais é o toke
 - Mudança de rede: `tests/e2e/test_egress.py` e um teste novo de serviço (pessoa não alcança a
   porta; `scripts-api` alcança; destino não sai do id).
 
-**Relação com os lotes (5.9).** Continuam para trabalho em fila (linkedinho). A sessão de serviço é
-para quem precisa de resposta na hora; o preço é ocupar núcleos enquanto está aberta (o modelo de
-~80 GB leva 18 núcleos, decisão 12.22).
+**Relação com os lotes (5.9).** Continuam para trabalho em fila, sem pressa. A sessão de serviço é
+para quem precisa de resposta na hora; o preço é ocupar núcleos enquanto está aberta, contido pelo
+período e pela inatividade (o modelo de ~80 GB leva 18 núcleos, decisão 12.22).
 
 ---
 
@@ -707,13 +719,12 @@ sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
     Pangolin, que expõe o canal à internet inteira e põe cada resposta da LLM numa ida e volta à
     VPS. Custo aceito: uma segunda entrada na VM, alcançável por qualquer container do servidor
     físico, contida pelo token do cliente e pelas poucas rotas que ela atende.
+    **Detalhe (2026-12-05):** classe `normal`, com o período pedido como limite do job (1 h para
+    a LLM, "assim que possível"); a sessão não fica sempre aberta e é liberada se ficar ociosa;
+    quem consome trata a espera e o fim. Pesos em `/srv/exec/models`, só leitura, fora da imagem.
+    Descartada: classe `fundo`, que cederia a máquina às pessoas no meio de uma conversa.
 
 **Em aberto, para as próximas rodadas de detalhe:**
-
-- Sessões de serviço (decisão 25): classe na fila (`normal`, que segura a máquina, ou `fundo`,
-  que a cede às pessoas e derruba a conversa); onde ficam os pesos do modelo (pasta só leitura
-  como `/srv/exec/models`, fora da imagem); se o serviço mantém uma sessão sempre aberta ou abre
-  quando há demanda (o modelo leva minutos para subir).
 
 - Lotes de IA e reservas futuras (fase 8): com a memória presa aos núcleos, o lote do modelo grande
   ocupa quase a VM inteira. Verificar se ele começa quando há uma sessão agendada mais adiante e se
