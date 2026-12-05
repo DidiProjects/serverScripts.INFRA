@@ -342,6 +342,57 @@ A VM recebe quase toda a RAM do servidor, e o Slurm decide quando a IA (~80 GB) 
 sessões rodam. Fora da plataforma, o linkedinho e a trem.API trocam a chamada ao `trem-llm` por
 pedidos de lote, e o `trem-llm` é desligado (fase 8).
 
+### 5.10 Sessões de serviço (decisão 12.25)
+
+Um serviço externo cadastrado (seção 4, client credentials) abre uma sessão com **uma imagem
+própria** e conversa com ela por HTTP **através da `scripts-api`**. O primeiro uso é a LLM da
+trem.API (imagem da trem.ia), em conversa, não em lote; o canal não sabe nada de LLM e serve a
+qualquer serviço futuro.
+
+**Contrato da imagem.** Atender HTTP em `$PORT`, no endereço que a plataforma passa, com uma rota de
+saúde declarada no cadastro. Nada de Jupyter nem de peça da plataforma dentro dela. A imagem chega
+como `.sif` publicado pelo CI do repositório dela no `ghcr.io/didiprojects`, fixada por *digest*:
+nada é construído nem convertido no servidor.
+
+**Cadastro (admin).** Por cliente: as imagens permitidas (repositório + *digest*), o teto de CPUs e
+memória, o tempo máximo, a inatividade e a rota de saúde. Pessoas não veem nem abrem sessões de
+serviço.
+
+**Fluxo.**
+
+1. O serviço pede `POST /v1/services` com imagem, CPUs, tempo. A `scripts-api` confere o cadastro,
+   escolhe uma porta livre da faixa de serviços e submete o job na partição `svc`, como a conta de
+   serviço do cliente (uid ≥ 10000, sem projeto montado).
+2. O job roda a imagem em Apptainer (`--containall`, sem `/srv`, sem rede de saída) com `$PORT`.
+3. A `scripts-api` testa a rota de saúde e publica `service.state_changed`
+   (`starting` → `running` → `ended`), também em `GET /v1/services/{id}`.
+4. O serviço fala com a sessão em `/v1/services/{id}/http/{caminho}`: a `scripts-api` repassa
+   método, corpo e resposta com *streaming* (SSE e respostas longas da LLM), **sempre para o nó e a
+   porta que ela mesma reservou** para aquele id; nada da requisição escolhe o destino.
+5. Cada chamada repassada conta como atividade; sem chamadas pelo tempo do cadastro, a sessão é
+   encerrada. `DELETE /v1/services/{id}` encerra antes.
+
+**Entrada da trem.API, sem a VPS.** A trem.API roda no servidor físico, que alcança a VM pela rede
+do libvirt. O `edge` (Caddy) ganha um segundo endereço, publicado **só no IP da VM nessa rede**
+(`192.168.122.84`), que atende **apenas** `/v1/services/*` e repassa à `scripts-api`. O resto
+(portal, hub, demais rotas da API) só existe pela entrada pública. Mesmo Caddy, mesmos filtros de
+log, TLS com certificado por DNS-01 de um nome próprio (resolvido na trem.API por `extra_hosts`,
+sem registro público). Quem chega ali: só o servidor físico e os containers dele, todos com o mesmo
+IP de origem (`192.168.122.1`); a separação entre a trem e os demais é o token do cliente.
+
+**Isolamento dentro do nó.**
+
+- O firewall das sessões (`session-firewall.nft`) recusa a faixa de portas de serviço para uids de
+  pessoas também em `127.0.0.0/8`, como já faz com as portas do Slurm: sem isso, a sessão de uma
+  pessoa no mesmo nó falaria com o serviço pelo loopback.
+- Uma cadeia de entrada no nó aceita a faixa de serviços só da `scripts-api`.
+- Mudança de rede: `tests/e2e/test_egress.py` e um teste novo de serviço (pessoa não alcança a
+  porta; `scripts-api` alcança; destino não sai do id).
+
+**Relação com os lotes (5.9).** Continuam para trabalho em fila (linkedinho). A sessão de serviço é
+para quem precisa de resposta na hora; o preço é ocupar núcleos enquanto está aberta (o modelo de
+~80 GB leva 18 núcleos, decisão 12.22).
+
 ---
 
 ## 6. Modelo de dados (`scripts-db`)
@@ -385,6 +436,8 @@ No disco, e não no banco:
 | Terceiro no caminho vê os dados | TLS termina no Caddy dentro da VM; a VPS do Pangolin só repassa TCP (decisão 12.2) |
 | Quem administra o Pangolin alcança outros serviços da VM | O `edge-tunnel` fica numa rede Docker isolada em que **só o Caddy existe** |
 | A IA (conteúdo não confiável) alcança dados | Job `llm` sem montagem de projetos, com usuário próprio e sem rede de saída |
+| Sessão de serviço vira porta para dentro da VM | Só imagens cadastradas por *digest*; job sem projeto e sem saída; a `scripts-api` repassa só para a porta que reservou para o id; pessoas não alcançam a faixa de serviços nem pelo loopback (seção 5.10) |
+| Container do servidor físico alcança a entrada local | Ela atende só `/v1/services/*`, com token do cliente; o restante da plataforma não existe nela (seção 5.10) |
 | Credencial roubada | MFA obrigatório; tokens curtos; JWT do Slurm por requisição; credenciais do Git fora da sessão |
 | Abuso de recursos | QoS e limites por pessoa; cgroups; inatividade; uma sessão por projeto |
 | Escalada a partir de container privilegiado | Só `slurmd` e `storage-gateway` são privilegiados, sem portas expostas; a VM isola do resto do servidor |
@@ -541,6 +594,7 @@ Cada fase termina com uma entrega verificável e um PR por bloco coeso.
 | **6. Reservas e serviços externos** | client credentials, cotas, `POST /reservations`, calendário | reserva bloqueia os recursos e some dos períodos livres; cota excedida é recusada |
 | **7. Operação e migração** | backups restic, monitoramento, revisão de segurança, migração dos usuários atuais | restauração testada; usuários da v2 trabalhando na v3. A v2 só é desligada quando a execução sem sessão existir ou ninguém depender dela |
 | **8. IA em lotes** | partição `llm`; `POST /llm/batches`; linkedinho e trem.API migrados; `trem-llm` desligado; VM cresce para ~100 GB. **Obrigatória antes da produção** (decisão 12.20) | uma sessão do linkedinho roda como job da fila e cede a máquina às sessões dos usuários |
+| **9. Sessões de serviço** | partição `svc`; cadastro de imagens por cliente; `/v1/services` com repasse HTTP; entrada local no IP do libvirt; firewall da faixa de serviços; trem.API conversando com a LLM da trem.ia (decisão 12.25) | a trem.API abre a sessão pela entrada local, conversa com *streaming* e a sessão fecha por inatividade; uma sessão de pessoa no mesmo nó não alcança o serviço |
 
 As fases 1 a 3 são o maior risco técnico (Slurm e Apptainer em containers, `sssd` compartilhado,
 sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
@@ -643,7 +697,23 @@ sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
     (`install.packages`, `pip install`, `npm install` funcionam). Enviar arquivos para o projeto
     não depende da internet da sessão.
 
+25. **Sessões de serviço (2026-12-05):** um serviço cadastrado abre uma sessão com imagem própria
+    e fala com ela só através da `scripts-api` (seção 5.10); o canal é genérico, e a LLM da trem.ia
+    é o primeiro uso. Revê a decisão 1 ("sem chat") para quem precisa de resposta na hora; os lotes
+    continuam. A trem.API, no servidor físico, entra por um endereço do `edge` publicado só no IP
+    da VM na rede do libvirt e restrito a `/v1/services/*`, sem passar pela VPS. Descartadas: (a)
+    a trem.API falar direto com a sessão pelo proxy do hub, que obrigaria toda imagem de serviço a
+    trazer o servidor do Jupyter e espalharia tokens do hub fora da VM; (b) a entrada pública pelo
+    Pangolin, que expõe o canal à internet inteira e põe cada resposta da LLM numa ida e volta à
+    VPS. Custo aceito: uma segunda entrada na VM, alcançável por qualquer container do servidor
+    físico, contida pelo token do cliente e pelas poucas rotas que ela atende.
+
 **Em aberto, para as próximas rodadas de detalhe:**
+
+- Sessões de serviço (decisão 25): classe na fila (`normal`, que segura a máquina, ou `fundo`,
+  que a cede às pessoas e derruba a conversa); onde ficam os pesos do modelo (pasta só leitura
+  como `/srv/exec/models`, fora da imagem); se o serviço mantém uma sessão sempre aberta ou abre
+  quando há demanda (o modelo leva minutos para subir).
 
 - Lotes de IA e reservas futuras (fase 8): com a memória presa aos núcleos, o lote do modelo grande
   ocupa quase a VM inteira. Verificar se ele começa quando há uma sessão agendada mais adiante e se
