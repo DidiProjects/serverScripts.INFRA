@@ -350,9 +350,9 @@ trem.API (imagem da trem.ia), em conversa, não em lote; o canal não sabe nada 
 qualquer serviço futuro.
 
 **Contrato da imagem.** Atender HTTP em `$PORT`, no endereço que a plataforma passa, com uma rota de
-saúde declarada no cadastro. Nada de Jupyter nem de peça da plataforma dentro dela. A imagem chega
-como `.sif` publicado pelo CI do repositório dela no `ghcr.io/didiprojects`, fixada por *digest*:
-nada é construído nem convertido no servidor.
+saúde declarada no cadastro. Nada de Jupyter nem de peça da plataforma dentro dela. A imagem é
+publicada pelo CI do repositório dela no `ghcr.io/didiprojects` e entra na VM **pelo digest**, só
+convertida para `.sif` como as dos IDEs: nada é construído no servidor.
 
 **Cadastro (admin).** Por cliente: as imagens permitidas (repositório + *digest*), o teto de CPUs e
 memória, o tempo máximo, a inatividade e a rota de saúde. Pessoas não veem nem abrem sessões de
