@@ -33,13 +33,17 @@ TaskPlugin=task/cgroup
 JobAcctGatherType=jobacct_gather/cgroup
 SelectType=select/cons_tres
 SelectTypeParameters=CR_Core_Memory
+# GPUs are a GRES the node offers only once a card is passed to the VM (NODE_GPUS in deploy/.env,
+# 0 today: no Gres on the node and no gres.conf). Only service sessions ask for them; the
+# scripts-api refuses people's sessions any GPU for now.
+GresTypes=gpu
 
 # Accounting: only people and services registered by the scripts-api (sacctmgr associations,
 # one account per project or client) can run jobs; usage feeds fair-share and the history.
 AccountingStorageType=accounting_storage/slurmdbd
 AccountingStorageHost=slurmdbd
 AccountingStorageEnforce=associations,limits,qos,safe
-AccountingStorageTRES=cpu,mem
+AccountingStorageTRES=cpu,mem,gres/gpu
 JobAcctGatherFrequency=30
 
 PriorityType=priority/multifactor
@@ -63,7 +67,7 @@ MpiDefault=none
 MailProg=/bin/true
 
 NodeName=exec-node CPUs=${NODE_CPUS} RealMemory=${NODE_MEMORY_MB} State=UNKNOWN
-# ide: IDE sessions. prep: package preparation before a session. llm: AI batches.
+# ide: IDE sessions. prep: package preparation before a session. llm: AI batches. svc: services.
 # Memory comes with cores (plan decision 12.22): every core carries NODE_MEMORY_MB / NODE_CPUS.
 # A reservation holds cores, so it holds their memory too; a job asking for more memory than its
 # cores carry gets more cores, never someone else's memory. AI batches follow the same rule: CI
@@ -74,3 +78,6 @@ PartitionName=ide Nodes=exec-node Default=YES MaxTime=12:00:00 AllowQos=alta,nor
 PartitionName=ide-net Nodes=exec-node MaxTime=12:00:00 AllowQos=alta,normal DefMemPerCPU=${MEM_PER_CPU} MaxMemPerCPU=${MEM_PER_CPU} State=UP
 PartitionName=prep Nodes=exec-node MaxTime=00:30:00 AllowQos=alta,normal DefMemPerCPU=${MEM_PER_CPU} MaxMemPerCPU=${MEM_PER_CPU} State=UP
 PartitionName=llm Nodes=exec-node MaxTime=7-00:00:00 AllowQos=fundo DefMemPerCPU=${MEM_PER_CPU} MaxMemPerCPU=${MEM_PER_CPU} State=UP
+# svc: service sessions (plan 5.10), a client's own image for the period it asked; normal, so a
+# conversation is not preempted; the scripts-api ends it earlier when it goes idle.
+PartitionName=svc Nodes=exec-node MaxTime=12:00:00 AllowQos=normal DefMemPerCPU=${MEM_PER_CPU} MaxMemPerCPU=${MEM_PER_CPU} State=UP

@@ -29,6 +29,16 @@ render_config() {
   export MEM_PER_CPU
   # shellcheck disable=SC2016  # the names are for envsubst, not for the shell
   envsubst '${NODE_CPUS} ${NODE_MEMORY_MB} ${MEM_PER_CPU}' <"$src/slurm.conf.tmpl" >/etc/slurm/slurm.conf
+  # GPUs on the node (GRES gpu): none until a card is passed through to the VM. Added here, not
+  # in the template, so a template deployed ahead of this image still renders; slurmd gets
+  # gres.conf from here too (configless).
+  local gpus=${NODE_GPUS:-0}
+  [[ $gpus =~ ^[0-8]$ ]] || { log "NODE_GPUS must be 0 to 8"; exit 1; }
+  rm -f /etc/slurm/gres.conf
+  if [ "$gpus" -gt 0 ]; then
+    sed -i "s/^NodeName=exec-node /&Gres=gpu:$gpus /" /etc/slurm/slurm.conf
+    printf 'NodeName=exec-node Name=gpu File=/dev/nvidia[0-%d]\n' $(( gpus - 1 )) >/etc/slurm/gres.conf
+  fi
   install -m 0644 "$src/cgroup.conf" /etc/slurm/cgroup.conf
 }
 
@@ -80,12 +90,19 @@ job_cgroup() {
 # Every 30 s, as root, for each job on the node (folders from the node's Prolog, gone with its
 # Epilog): its notice from Slurm's view of it (session-notice.sh), its CPU time for the API's
 # inactivity check (session-activity.sh; files of jobs gone are removed), and, for jobs in
-# partition ide-net, the firewall rule that lets their cgroup reach the egress-proxy. The rules are rebuilt
+# partition ide-net, the firewall rule that lets their cgroup reach the egress-proxy, and the
+# scripts-api's address for the service ports (service_callers). The rules are rebuilt
 # in one nft transaction; a job that ended in between makes it fail, and the next round retries.
 session_loop() {
-  local dir job cgroup rules error depth level file
+  local dir job cgroup rules error depth level file caller
   while sleep 30; do
     rules="flush chain inet exec_sessions internet"
+    # Who may open the service sessions' ports (plan 5.10): the scripts-api, by its current
+    # address. Not resolved, the set stays empty and nobody gets in.
+    rules+=$'\n'"flush set inet exec_sessions service_callers"
+    for caller in $(getent ahostsv4 scripts-api 2>/dev/null | awk '{ print $1 }' | sort -u); do
+      rules+=$'\n'"add element inet exec_sessions service_callers { $caller }"
+    done
     for dir in /run/exec-notice/*/; do
       [ -d "$dir" ] || continue
       job=$(basename "$dir")

@@ -93,6 +93,15 @@ nas seguintes. Nada é construído no servidor.
      (10001 é o usuário da imagem da API). Modelo em `/srv/exec/models/model.gguf` e imagem
      `llm.sif` (com `llama-server`) em `/srv/exec/images`. No Slurm, cada serviço externo tem a
      sua conta (`slurm_account` no cadastro do admin) com `scripts-llm` associado a ela.
+   - **Sessões de serviço** (plano 5.10): conta de serviço `scripts-svc` no authentik (uid ≥ 10000,
+     o firewall das sessões vale para ela), associada no Slurm à conta de cada cliente que abre
+     sessões de serviço. Cada imagem que o admin cadastra para um cliente vira `.sif` com
+     `sudo ~/exec-infra/infra/service-image.sh ghcr.io/didiprojects/<nome>@sha256:<digest>` (só
+     pelo digest; o arquivo fica em `/srv/exec/images/services/<digest>.sif`). Modelos em
+     `/srv/exec/models/<nome>`, root, `0644`, com o hash conferido ao copiar.
+   - **GPU** (quando houver placa): passar a placa à VM (VFIO), driver NVIDIA na VM, os
+     `/dev/nvidia*` para o `slurmd` e `NODE_GPUS` no `deploy/.env`; até lá fica `0` e as sessões
+     de serviço vão para a opção de núcleos.
 6. **Pangolin:** um site para esta VM (id em `PANGOLIN_SITE_ID` e o endereço do servidor em
    `PANGOLIN_ENDPOINT`, no `deploy/.env`; o segredo em `secrets/pangolin_site.secret`) e um
    Resource **TCP** em `PUBLIC_HOST:PUBLIC_PORT` com alvo `edge:8443`. TCP, não HTTP: o TLS

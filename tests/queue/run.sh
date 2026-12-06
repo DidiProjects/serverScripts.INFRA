@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Queue acceptance (roadmap 0.3, 1.2-1.6, 2.1-2.6, 3.1-3.6, 4.1): the queue comes up from deploy/compose.yml with people
+# Queue acceptance (roadmap 0.3, 1.2-1.6, 2.1-2.6, 3.1-3.6, 4.1, 9.1-9.2): the queue comes up from deploy/compose.yml with people
 # from a test LDAP shaped like authentik's outpost; a person
 # not registered in accounting cannot run jobs; once registered, a job runs under that person's
 # uid and is recorded by slurmdbd; a job past its memory request is stopped by its cgroup;
@@ -140,7 +140,7 @@ if compose exec -T slurmd getent group financeiro >/dev/null; then fail "non-pro
 echo "ok: people and project groups from LDAP; system ids and other groups kept out"
 
 # Sessions run in the project folder; these homes only exist for the test's job outputs.
-for who in ana bia; do
+for who in ana bia scripts-svc; do
   compose exec -T slurmd install -d -o "$who" -m 0700 "/home/$who"
 done
 # Project folders as the platform makes them: root-owned, the project group with setgid, closed to
@@ -895,5 +895,77 @@ if compose exec -T slurmd mountpoint -q "/srv/exec/mnt/$cifra_job"; then
   fail "the plaintext outlived the session"
 fi
 echo "ok: encrypted projects: only ciphertext on disk; a session opens its project with the key the API gives for its job"
+
+# 19. Service sessions (plan 5.10, roadmap 9.1-9.2): the scripts-api submits a client's registered
+# image as scripts-svc to partition svc; it serves on the port the API chose, with its model
+# read-only, and only the scripts-api reaches that port: not a person's session, not another
+# service, not another container of compute_net.
+svc_digest=$(printf '%064d' 0 | tr 0 a)
+# As root from a throwaway container: the stack owns EXEC_ROOT ("Permission denied" from the
+# runner) and slurmd mounts images and models read-only (CI, 2026-12-06).
+docker run --rm --entrypoint sh -v "$work:/w" "$image" -c 'install -d -m 0755 /w/exec/images/services /w/exec/models &&
+  printf peso >/w/exec/models/peso.bin && chmod 0644 /w/exec/models/peso.bin'
+cat >"$work/svc.def" <<'DEF'
+Bootstrap: localimage
+From: /w/exec/images/ide-jupyter.sif
+
+%runscript
+    mkdir -p /tmp/www && cp /models/peso.bin /tmp/www/
+    if touch /models/escrita 2>/dev/null; then echo rw >/tmp/www/models; else echo ro >/tmp/www/models; fi
+    cd /tmp/www && exec python3 -m http.server "$PORT" --bind "$HOST"
+DEF
+# Unpacking a local SIF needs user namespaces the runner denies a plain container (CI,
+# 2026-12-06); slurmd itself runs privileged.
+docker run --rm --privileged --entrypoint apptainer -v "$work:/w" "$image" \
+  build --force "/w/exec/images/services/$svc_digest.sif" /w/svc.def >/dev/null
+compose exec -T slurmctld sacctmgr -i add account svc-teste Description=test Organization=exec >/dev/null
+compose exec -T slurmctld sacctmgr -i add user scripts-svc Account=svc-teste >/dev/null
+svc_env="ALL,SERVICE_ID=6f1c2b8e-1d2a-4c3b-9e8f-0a1b2c3d4e5f,SERVICE_IMAGE=$svc_digest,SERVICE_MODELS=peso.bin"
+
+# Anything that would reach Apptainer unchecked stops the job first.
+bad=$(AS=scripts-svc submit --partition=svc --qos=normal --account=svc-teste --cpus-per-task=1 --time=5 \
+  --export="$svc_env,SERVICE_PORT=8081" /usr/local/libexec/exec/service-run.sh)
+[ "$(wait_job "$bad")" = FAILED ] || fail "a service job on port 8081 was not refused"
+bad=$(AS=scripts-svc submit --partition=svc --qos=normal --account=svc-teste --cpus-per-task=1 --time=5 \
+  --export="$svc_env,SERVICE_PORT=21000,SERVICE_GPUS=x" /usr/local/libexec/exec/service-run.sh)
+[ "$(wait_job "$bad")" = FAILED ] || fail "a service job with a bad SERVICE_GPUS was not refused"
+# No GPU on the node (NODE_GPUS=0): Slurm knows the GRES and refuses a job that asks for one.
+compose exec -T slurmctld grep -qx 'GresTypes=gpu' /etc/slurm/slurm.conf \
+  || fail "slurm.conf does not declare the gpu GRES"
+if AS=scripts-svc submit --partition=svc --qos=normal --account=svc-teste --cpus-per-task=1 --time=5 \
+  --gpus=1 --export="$svc_env,SERVICE_PORT=21000" /usr/local/libexec/exec/service-run.sh 2>/dev/null; then
+  fail "a job asking for a GPU was accepted on a node without one"
+fi
+
+svc_job=$(AS=scripts-svc submit --partition=svc --qos=normal --account=svc-teste --cpus-per-task=1 --time=60 \
+  --export="$svc_env,SERVICE_PORT=21000" /usr/local/libexec/exec/service-run.sh)
+svc_show=$(compose exec -T slurmctld scontrol show job "$svc_job" -o)
+grep -q ' TimeLimit=01:00:00 ' <<<"$svc_show" && grep -q ' QOS=normal ' <<<"$svc_show" \
+  || fail "the service job is not normal with its period as time limit: $svc_show"
+from_api() { # path -> body, as the scripts-api asks
+  compose exec -T scripts-api python3 -c "import sys, urllib.request; print(urllib.request.urlopen('http://exec-node:21000$1', timeout=3).read().decode().strip())" 2>/dev/null
+}
+seen=""
+# The set of callers is filled within 30 s of the job; the image loads in that time too.
+for _ in $(seq 1 60); do
+  seen=$(from_api /peso.bin || true)
+  [ "$seen" = peso ] && break
+  sleep 2
+done
+[ "$seen" = peso ] || { compose logs --tail 20 slurmd >&2; fail "the scripts-api does not reach the service (got '$seen')"; }
+[ "$(from_api /models)" = ro ] || fail "the service could write to its model"
+echo "ok: a service session serves its image on the API's port, with its model read-only"
+
+for who in ana scripts-svc; do
+  if compose exec -T slurmd runuser -u "$who" -- curl -s -m 3 -o /dev/null http://127.0.0.1:21000/peso.bin; then
+    fail "$who reaches the service over the node's loopback"
+  fi
+done
+if compose exec -T slurmctld curl -s -m 3 -o /dev/null http://exec-node:21000/peso.bin; then
+  fail "a container other than the scripts-api reaches the service"
+fi
+compose exec -T slurmctld scancel "$svc_job"
+[ "$(wait_job "$svc_job")" = CANCELLED ] || fail "the service job outlived its cancel"
+echo "ok: only the scripts-api reaches a service session: not people, other services or other containers"
 
 echo "queue: all checks passed"

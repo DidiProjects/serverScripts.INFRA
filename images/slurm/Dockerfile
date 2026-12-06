@@ -85,6 +85,8 @@ COPY --chmod=0755 session-prolog.sh session-epilog.sh /usr/local/libexec/exec/
 COPY --chmod=0755 prep.sh /usr/local/libexec/exec/prep.sh
 # The job script of an AI batch, submitted by the scripts-api as scripts-llm (API roadmap 8.2).
 COPY --chmod=0755 llm-batch.sh llm-batch.py /usr/local/libexec/exec/
+# The job script of a service session, submitted by the scripts-api (roadmap 9.1).
+COPY --chmod=0755 service-run.sh /usr/local/libexec/exec/service-run.sh
 # The Prolog's way to an encrypted project's key (roadmap 4.2).
 COPY --chmod=0700 project-key.py /usr/local/libexec/exec/project-key.py
 # The compute node's network rules for sessions, loaded by entrypoint.sh (roadmap 3.1).

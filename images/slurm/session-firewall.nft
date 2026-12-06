@@ -14,19 +14,35 @@
 # Not slurmctld, not slurmd, not the node's own address (measured: traffic to it leaves through
 # "lo" too, so "oif lo" would let it through), nothing else on compute_net and nothing beyond it
 # (compute_net is internal; the egress layer of phase 3 adds its proxies here).
+# Nor the service sessions' ports (21000-21999, plan 5.10), anywhere, loopback included: a person's
+# session or another service on this node would otherwise talk to a service directly. The same
+# ports accept connections only from the scripts-api (set service_callers, filled every 30 s by
+# slurmd's entrypoint from its name; empty, nobody gets in), which relays to them.
 # The node itself (root, slurm, munge) is unrestricted.
 
 table inet exec_sessions
 delete table inet exec_sessions
 
 table inet exec_sessions {
+  set service_callers {
+    type ipv4_addr
+  }
+
   chain internet {
+  }
+
+  chain input {
+    type filter hook input priority filter; policy accept;
+    tcp dport != 21000-21999 accept
+    ip saddr @service_callers accept
+    meta l4proto tcp reject with tcp reset
   }
 
   chain output {
     type filter hook output priority filter; policy accept;
     meta skuid < 10000 accept
     tcp dport 6817-6820 meta l4proto tcp reject with tcp reset
+    tcp dport 21000-21999 meta l4proto tcp reject with tcp reset
     ip daddr 127.0.0.0/8 accept
     ip6 daddr ::1 accept
     ct state established,related accept

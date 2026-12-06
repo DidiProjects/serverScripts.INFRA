@@ -35,6 +35,18 @@ gidNumber: 10002
 homeDirectory: /home/bia
 loginShell: /bin/bash
 
+# The account service sessions run as (plan 5.10), a service account in authentik.
+dn: cn=scripts-svc,ou=users,dc=ldap,dc=goauthentik,dc=io
+objectClass: inetOrgPerson
+objectClass: posixAccount
+cn: scripts-svc
+sn: test
+uid: scripts-svc
+uidNumber: 10010
+gidNumber: 10010
+homeDirectory: /home/scripts-svc
+loginShell: /bin/bash
+
 # An LDAP entry on a system id must never become a person in the VM (sssd min_id).
 dn: cn=intruso,ou=users,dc=ldap,dc=goauthentik,dc=io
 objectClass: inetOrgPerson

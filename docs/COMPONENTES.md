@@ -151,13 +151,17 @@ papéis.
 | `slurmd` | nó de execução | roda sessões, preparações e lotes de IA |
 
 **Configuração principal (`deploy/config/slurm/`):**
-- partições: `ide` (sessões), `prep` (preparação de pacotes), `llm` (IA);
+- partições: `ide` (sessões), `prep` (preparação de pacotes), `llm` (IA), `svc` (sessões de
+  serviço, só `normal`, até 12 h);
 - QoS: `alta`, `normal`, `fundo`; `PreemptType=preempt/qos`, `PreemptMode=REQUEUE`, `fundo`
   preemptável por `alta` e `normal`, `GraceTime` para o lote salvar o progresso;
 - limites por sessão e por pessoa via QoS (valores da decisão 12.15), editados pela API;
 - memória presa aos núcleos nas partições `ide` e `prep` (`DefMemPerCPU` = `MaxMemPerCPU` =
   `NODE_MEMORY_MB / NODE_CPUS`, decisão 12.22), para a reserva garantir também a memória;
 - `SelectType=select/cons_tres`, `cgroup.conf` com `ConstrainCores`, `ConstrainRAMSpace`;
+- GPU como GRES (`GresTypes=gpu`, `gres/gpu` na contabilidade): o nó só ganha `Gres` e
+  `gres.conf` com `NODE_GPUS` acima de 0, aplicado pelo `entrypoint.sh` depois de renderizar o
+  template. Com 0 (hoje), o Slurm recusa job que pede GPU;
 - `AuthAltTypes=auth/jwt` com a chave em segredo; `munge` para o tráfego interno.
 
 **`slurmd` (exceção de privilégios): container `privileged`.** É o nó de execução, que num
@@ -380,6 +384,19 @@ O que um projeto instala fica nele, para as próximas sessões, nunca na imagem 
 - Roda como job na partição `llm`, QoS `fundo`, sem projeto montado e **sem rede** (nem a camada de
   saída). Entrada e saída por `/srv/exec/llm/<lote>/`.
 - Ao receber `SIGTERM` (preempção), grava o progresso e sai dentro do `GraceTime`.
+
+### Sessões de serviço (`images/slurm/service-run.sh`)
+- Job que a `scripts-api` submete como `scripts-svc` na partição `svc`, classe `normal`, com o
+  período pedido como limite de tempo (plano 5.10).
+- Roda `/srv/exec/images/services/<digest>.sif` com `apptainer run --containall`, sem projeto e
+  sem saída, com `HOST`, `PORT` (`21000-21999`, escolhida pela API) e os modelos pedidos de
+  `/srv/exec/models` em `/models/<nome>`, só leitura. Confere cada variável antes de chamar o
+  Apptainer.
+- Com `SERVICE_GPUS` acima de 0 (a opção com GPU que a API escolheu), roda com `--nv`: o driver
+  NVIDIA do nó, limitado pelo Slurm às GPUs do job.
+- O `.sif` vem de `infra/service-image.sh`, que baixa a imagem do `ghcr.io/didiprojects` pelo
+  digest e só converte (como os IDEs).
+- Só a `scripts-api` alcança a porta (firewall do nó, ARQUITETURA 3.1).
 
 ---
 
