@@ -109,6 +109,20 @@ nas seguintes. Nada é construído no servidor.
 7. **Cloudflare:** registro DNS de `PUBLIC_HOST` apontando para a VPS do Pangolin (sem proxy da
    Cloudflare) e um token só com *Zone → DNS → Edit* na zona, em
    `secrets/cloudflare_dns.token`: o `edge` tira o certificado por DNS-01.
+7.1 **Entrada local** (plano 5.10), para serviços do servidor físico (trem.API):
+   - endereço fixo da VM na rede do libvirt, por reserva de DHCP no servidor físico:
+     `virsh net-update default add ip-dhcp-host "<host mac='<MAC da VM>' ip='192.168.122.84'/>" --live --config`
+     (o MAC sai de `virsh domiflist exec`). Esse endereço vai em `LOCAL_ENTRY_ADDR`; se a VM
+     mudar de endereço sem ele, o `edge` não sobe, e a entrada pública cai junto;
+   - `LOCAL_HOST` no `deploy/.env`: um nome da zona sem registro público (o certificado vem por
+     DNS-01 como o do `PUBLIC_HOST`). O container do serviço resolve o nome por `extra_hosts`
+     (`<LOCAL_HOST>:192.168.122.84`) e fala com `https://<LOCAL_HOST>:8444/v1/services`;
+   - a rede NAT do libvirt só aceita, rumo à VM, conexões iniciadas pelo próprio servidor físico.
+     Um container do Docker no servidor é tráfego encaminhado e é recusado (cadeia `LIBVIRT_FWI`;
+     conferir com `sudo iptables -S LIBVIRT_FWI`). Liberar **só a rede Docker do serviço** e só a
+     porta: `sudo iptables -I LIBVIRT_FWI -s <sub-rede da rede do serviço> -d 192.168.122.84 -p tcp --dport 8444 -j ACCEPT`,
+     persistido como as demais regras do servidor. Os outros containers do servidor continuam
+     sem caminho até a VM.
 8. **Subir:** na VM, `cp ~/exec-infra/deploy/.env.example ~/exec-infra/deploy/.env`, ajustar
    endereço, `AUTHENTIK_URL`, tamanhos e versões das imagens, e `sudo ~/exec-infra/infra/unlock.sh`,
    que sobe os perfis de `COMPOSE_PROFILES`.

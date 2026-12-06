@@ -53,6 +53,10 @@ Clevis + Tang (destravamento automático por um segundo equipamento da rede) foi
  └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
+Do servidor físico há uma segunda entrada, só para serviços dele: o `edge` publica
+`LOCAL_HOST:8444` no endereço da VM na rede do libvirt e atende ali apenas `/v1/services*`
+(plano 5.10; COMPONENTES, `edge`).
+
 ---
 
 ## 3. Redes
