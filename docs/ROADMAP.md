@@ -85,6 +85,19 @@ mesmo `unlock.sh`.
 | 8.1 | `images/llm`, partição `llm`, gravação de progresso no `SIGTERM` | lote interrompido retoma pelos pendentes |
 | 8.2 | desligar o `trem-llm` (no trem.IA) depois que linkedinho e trem.API migrarem | — |
 
+## Fase 9: sessões de serviço
+
+Plano: seção 5.10 e decisão 12.25. A parte da `scripts-api` (cadastro, `/v1/services`, repasse)
+fica no serverScripts.API; aqui, o que roda e o que entra na VM.
+
+| PR | Entrega | Aceite |
+|---|---|---|
+| 9.1 | partição `svc` na classe `normal`; job que roda um `.sif` cadastrado em Apptainer com `$PORT` pelo período pedido, sem projeto e sem saída; `/srv/exec/models` montado só leitura | imagem de teste responde na porta pedida; não alcança a camada de saída; não escreve nos pesos; o job acaba no fim do período |
+| 9.2 | firewall: faixa de serviços recusada para pessoas também no loopback; entrada no nó só da `scripts-api` | `test_egress.py` verde; teste novo: sessão de pessoa não alcança o serviço, `scripts-api` alcança |
+| 9.3 | `edge` com o endereço local no IP da VM na rede do libvirt, só `/v1/services/*`, TLS por DNS-01 | do servidor físico, `/v1/services` responde e `/v1/me`, `/hub` e o portal dão 404; pela entrada pública nada muda |
+| 9.3b | GPU como GRES no Slurm (`NODE_GPUS`, 0 sem placa); opções do serviço por recurso, com a primeira de GPU livre ou a de núcleos; sessão de pessoa recusa GPU | sem placa, a sessão de serviço vai para a opção de núcleos e o Slurm recusa job que pede GPU; a de pessoa com `gpus > 0` dá `422` |
+| 9.4 | trem.API migrada da `trem-llm` para a sessão de serviço (no trem.API, com a imagem da trem.ia publicada no ghcr e convertida pelo digest) | conversa com *streaming* pela entrada local; sessão de 1 h fecha antes se ociosa; a trem trata espera e fim |
+
 ---
 
 ## Primeiros passos amanhã
