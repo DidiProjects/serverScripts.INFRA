@@ -914,7 +914,9 @@ From: /w/exec/images/ide-jupyter.sif
     if touch /models/escrita 2>/dev/null; then echo rw >/tmp/www/models; else echo ro >/tmp/www/models; fi
     cd /tmp/www && exec python3 -m http.server "$PORT" --bind "$HOST"
 DEF
-docker run --rm --entrypoint apptainer -v "$work:/w" "$image" \
+# Unpacking a local SIF needs user namespaces the runner denies a plain container (CI,
+# 2026-12-06); slurmd itself runs privileged.
+docker run --rm --privileged --entrypoint apptainer -v "$work:/w" "$image" \
   build --force "/w/exec/images/services/$svc_digest.sif" /w/svc.def >/dev/null
 compose exec -T slurmctld sacctmgr -i add account svc-teste Description=test Organization=exec >/dev/null
 compose exec -T slurmctld sacctmgr -i add user scripts-svc Account=svc-teste >/dev/null
