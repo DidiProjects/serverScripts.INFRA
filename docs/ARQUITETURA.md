@@ -68,7 +68,7 @@ Cada rede é uma rede Docker própria. Um container só entra nas redes de que p
 | `edge_net` (interna) | `edge-tunnel`, `edge` | o túnel do Pangolin só enxerga o Caddy |
 | `front_net` (interna) | `edge`, `scripts-api`, `jupyterhub` | o Caddy só alcança a API e o hub |
 | `control_net` (interna) | `scripts-api`, `scripts-worker`, `scripts-db`, `openbao`, `slurmctld`, `slurmrestd`, `slurmdbd`, `mariadb`, `ldap-outpost`, `jupyterhub`, `egress-log`, `git-gateway` | serviços de controle entre si (o `storage-gateway` não tem rede: só o socket unix, no volume `storage_gw`) |
-| `compute_net` (interna) | `slurmd`, `slurmctld`, `jupyterhub`, `pkg-proxy`, `git-gateway`, `egress-proxy`, `scripts-api` | o nó de execução fala com o controlador, o hub alcança os IDEs, as sessões alcançam a camada de saída; o prólogo do nó pede à API a chave do projeto (as sessões não alcançam a API: firewall por uid, seção 3.1) |
+| `compute_net` (interna) | `slurmd`, `slurmctld`, `jupyterhub`, `pkg-proxy`, `git-gateway`, `egress-proxy`, `scripts-api`, `scripts-worker` | o nó de execução fala com o controlador, o hub alcança os IDEs, as sessões alcançam a camada de saída; o prólogo do nó pede à API a chave do projeto (as sessões não alcançam a API: firewall por uid, seção 3.1) |
 | `egress_net` (com saída) | `pkg-proxy`, `git-gateway`, `egress-proxy`, `ldap-outpost`, `edge-tunnel`, `edge` (DNS-01), `scripts-api`, `scripts-worker`, `jupyterhub` | os únicos containers com rota para a internet; a API, o worker, o outpost e o hub (troca do código OIDC) falam com o authentik, e a API com o SMTP, que ficam fora da VM |
 
 "Interna" = rede Docker `internal: true`, sem rota para fora.
@@ -86,9 +86,10 @@ antes do `slurmd`; sem as regras, o nó não sobe), filtrando pelo **uid de quem
 | uids de pessoas e de serviço (≥ 10000) | loopback (kernels do próprio IDE, resolvedor do Docker), exceto as portas do Slurm e as das sessões de serviço (`21000-21999`); API do hub (`8081`, registro do servidor do IDE); `pkg-proxy` (`pacotes:8080`); `git-gateway` (`8082`); `egress-proxy` (`3128`) só do cgroup de um job da partição `ide-net` (projeto com internet) |
 | qualquer outro destino | recusado na hora (TCP reset) |
 
-Na entrada, as portas das sessões de serviço (`21000-21999`, plano 5.10) só aceitam a `scripts-api`:
-o `entrypoint.sh` põe o endereço dela no conjunto `service_callers` a cada 30 s. Sem resolver o
-nome, o conjunto fica vazio e ninguém entra. Assim nem a sessão de uma pessoa, nem outro serviço,
+Na entrada, as portas das sessões de serviço (`21000-21999`, plano 5.10) só aceitam a `scripts-api`,
+que faz o repasse, e a `scripts-worker`, que confere a saúde da sessão para marcá-la pronta: o
+`entrypoint.sh` põe os endereços delas no conjunto `service_callers` a cada 30 s. Sem resolver os
+nomes, o conjunto fica vazio e ninguém entra. Assim nem a sessão de uma pessoa, nem outro serviço,
 nem outro container da `compute_net` falam com um serviço sem passar pela API.
 
 O IP do próprio nó também fica fechado: medido no PR 3.1, o tráfego para ele sai pela interface

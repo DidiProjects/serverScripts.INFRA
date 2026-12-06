@@ -900,8 +900,8 @@ echo "ok: encrypted projects: only ciphertext on disk; a session opens its proje
 
 # 19. Service sessions (plan 5.10, roadmap 9.1-9.2): the scripts-api submits a client's registered
 # image as scripts-svc to partition svc; it serves on the port the API chose, with its model
-# read-only, and only the scripts-api reaches that port: not a person's session, not another
-# service, not another container of compute_net.
+# read-only, and only the scripts-api (relay) and the scripts-worker (health) reach that port: not a
+# person's session, not another service, not another container of compute_net.
 svc_digest=$(printf '%064d' 0 | tr 0 a)
 # As root from a throwaway container: the stack owns EXEC_ROOT ("Permission denied" from the
 # runner) and slurmd mounts images and models read-only (CI, 2026-12-06).
@@ -944,8 +944,8 @@ svc_job=$(AS=scripts-svc submit --partition=svc --qos=normal --account=svc-teste
 svc_show=$(compose exec -T slurmctld scontrol show job "$svc_job" -o)
 grep -q ' TimeLimit=01:00:00 ' <<<"$svc_show" && grep -q ' QOS=normal ' <<<"$svc_show" \
   || fail "the service job is not normal with its period as time limit: $svc_show"
-from_api() { # path -> body, as the scripts-api asks
-  compose exec -T scripts-api python3 -c "import sys, urllib.request; print(urllib.request.urlopen('http://exec-node:21000$1', timeout=3).read().decode().strip())" 2>/dev/null
+from_api() { # path [container] -> body, as the scripts-api (or the scripts-worker) asks
+  compose exec -T "${2:-scripts-api}" python3 -c "import sys, urllib.request; print(urllib.request.urlopen('http://exec-node:21000$1', timeout=3).read().decode().strip())" 2>/dev/null
 }
 seen=""
 # The set of callers is filled within 30 s of the job; the image loads in that time too.
@@ -956,7 +956,16 @@ for _ in $(seq 1 60); do
 done
 [ "$seen" = peso ] || { compose logs --tail 20 slurmd >&2; fail "the scripts-api does not reach the service (got '$seen')"; }
 [ "$(from_api /models)" = ro ] || fail "the service could write to its model"
-echo "ok: a service session serves its image on the API's port, with its model read-only"
+# The worker marks a session running once its port answers: without it no session became ready
+# (2026-12-06). Its address joins the set within 30 s, like the scripts-api's.
+seen=""
+for _ in $(seq 1 20); do
+  seen=$(from_api /peso.bin scripts-worker || true)
+  [ "$seen" = peso ] && break
+  sleep 2
+done
+[ "$seen" = peso ] || fail "the scripts-worker does not reach the service (got '$seen')"
+echo "ok: a service session serves its image on the API's port, with its model read-only; the worker reaches it too"
 
 for who in ana scripts-svc; do
   if compose exec -T slurmd runuser -u "$who" -- curl -s -m 3 -o /dev/null http://127.0.0.1:21000/peso.bin; then
@@ -968,6 +977,6 @@ if compose exec -T slurmctld curl -s -m 3 -o /dev/null http://exec-node:21000/pe
 fi
 compose exec -T slurmctld scancel "$svc_job"
 [ "$(wait_job "$svc_job")" = CANCELLED ] || fail "the service job outlived its cancel"
-echo "ok: only the scripts-api reaches a service session: not people, other services or other containers"
+echo "ok: only the scripts-api and the scripts-worker reach a service session: not people, other services or other containers"
 
 echo "queue: all checks passed"
