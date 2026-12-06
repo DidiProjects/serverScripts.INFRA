@@ -528,6 +528,11 @@ services:
     secrets: [cloudflare_dns_token]
     environment:
       PUBLIC_HOST: ${PUBLIC_HOST:?}
+      LOCAL_HOST: ${LOCAL_HOST:?}
+    # The local entry (plan 5.10): only on the VM's address in the libvirt network, which only the
+    # physical server reaches. Never 0.0.0.0: a second interface would publish it there too.
+    ports:
+      - "${LOCAL_ENTRY_ADDR:?the VM's address in the libvirt network}:8444:8444"
     volumes:
       - ./config/edge:/etc/caddy:ro
       - ${EXEC_ROOT}/caddy/data:/data

@@ -47,7 +47,8 @@ http://:8080 {
 	tls internal
 }
 
-{$PUBLIC_HOST}:8443 {
+# What both entries share: TLS, headers, and the log that never keeps a file name.
+(site) {
 	import {$EDGE_TLS:dns_challenge}
 
 	header {
@@ -68,6 +69,10 @@ http://:8080 {
 			}
 		}
 	}
+}
+
+{$PUBLIC_HOST}:8443 {
+	import site
 
 	handle /healthz {
 		respond "ok" 200
@@ -84,6 +89,25 @@ http://:8080 {
 
 	handle /user/* {
 		reverse_proxy jupyterhub:8000
+	}
+
+	handle {
+		respond 404
+	}
+}
+
+# The physical server's entry (plan 5.10, roadmap 9.3): published only on the VM's address in the
+# libvirt network, for services on that server (trem.API). Service sessions' routes only, with the
+# client's token; the portal, the hub and every other API route do not exist here.
+{$LOCAL_HOST}:8444 {
+	import site
+
+	@services path /v1/services /v1/services/*
+	handle @services {
+		# Replies stream (a model's tokens, SSE): passed on as they come.
+		reverse_proxy scripts-api:8000 {
+			flush_interval -1
+		}
 	}
 
 	handle {
