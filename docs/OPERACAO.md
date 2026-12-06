@@ -19,14 +19,18 @@ nas seguintes. Nada é construído no servidor.
    git clone https://github.com/DidiProjects/serverScripts.INFRA.git ~/projects/serverScripts.INFRA
    sudo virsh net-list --all       # a rede "default" precisa estar ativa
    sudo SSH_PUBKEY_FILE=~/.ssh/id_ed25519.pub ~/projects/serverScripts.INFRA/infra/create-vm.sh
-   sudo virsh domifaddr exec --source lease
+   sudo virsh domifaddr server-scripts --source lease
    ```
    - `create-vm.sh` baixa a imagem do Ubuntu 24.04 e confere o SHA256, cria o disco de sistema
      (60 GB, SSD) e o de dados (300 GB, HDD) e liga a VM. Tamanhos e caminhos vêm do ambiente
      (`VM_VCPUS`, `VM_MEMORY_MB`, `DATA_DISK_GB`...; padrões da decisão 12.20).
    - Não recria nada: se a VM existe, sai; se sobrou um disco de uma instalação anterior, para.
    - **O primeiro reboot de dentro da VM a desliga** (configuração de instalação do
-     `virt-install`). Basta `sudo virsh start exec`; daí em diante reinicia normalmente.
+     `virt-install`). Basta `sudo virsh start server-scripts`; daí em diante reinicia normalmente.
+   - Até 2026-12-06 a VM se chamava `exec`. Para renomear uma assim, com ela desligada:
+     `sudo virsh shutdown exec`, `sudo virsh domrename exec server-scripts`,
+     `sudo virsh start server-scripts` e, na VM, `unlock.sh`. Os discos mantêm os nomes de
+     arquivo; a reserva de DHCP é pelo MAC.
 2. **Levar os scripts para a VM**, a partir do clone do servidor (a VM não tem acesso ao GitHub):
    ```bash
    ssh ops@<ip> mkdir -p exec-infra
@@ -109,6 +113,20 @@ nas seguintes. Nada é construído no servidor.
 7. **Cloudflare:** registro DNS de `PUBLIC_HOST` apontando para a VPS do Pangolin (sem proxy da
    Cloudflare) e um token só com *Zone → DNS → Edit* na zona, em
    `secrets/cloudflare_dns.token`: o `edge` tira o certificado por DNS-01.
+7.1 **Entrada local** (plano 5.10), para serviços do servidor físico (trem.API):
+   - endereço fixo da VM na rede do libvirt, por reserva de DHCP no servidor físico:
+     `virsh net-update default add ip-dhcp-host "<host mac='<MAC da VM>' ip='192.168.122.84'/>" --live --config`
+     (o MAC sai de `virsh domiflist exec`). Esse endereço vai em `LOCAL_ENTRY_ADDR`; se a VM
+     mudar de endereço sem ele, o `edge` não sobe, e a entrada pública cai junto;
+   - `LOCAL_HOST` no `deploy/.env`: um nome da zona sem registro público (o certificado vem por
+     DNS-01 como o do `PUBLIC_HOST`). O container do serviço resolve o nome por `extra_hosts`
+     (`<LOCAL_HOST>:192.168.122.84`) e fala com `https://<LOCAL_HOST>:8444/v1/services`;
+   - a rede NAT do libvirt só aceita, rumo à VM, conexões iniciadas pelo próprio servidor físico.
+     Um container do Docker no servidor é tráfego encaminhado e é recusado (cadeia `LIBVIRT_FWI`;
+     conferir com `sudo iptables -S LIBVIRT_FWI`). Liberar **só a rede Docker do serviço** e só a
+     porta: `sudo iptables -I LIBVIRT_FWI -s <sub-rede da rede do serviço> -d 192.168.122.84 -p tcp --dport 8444 -j ACCEPT`,
+     persistido como as demais regras do servidor. Os outros containers do servidor continuam
+     sem caminho até a VM.
 8. **Subir:** na VM, `cp ~/exec-infra/deploy/.env.example ~/exec-infra/deploy/.env`, ajustar
    endereço, `AUTHENTIK_URL`, tamanhos e versões das imagens, e `sudo ~/exec-infra/infra/unlock.sh`,
    que sobe os perfis de `COMPOSE_PROFILES`.
@@ -168,7 +186,7 @@ Por dentro:
 1. O job entra no servidor físico pelo Tailscale (mesmas credenciais do deploy do FRONT). No
    `config`, primeiro avança o clone do servidor até a `main`, para rodar o `deploy-vm.sh` desta
    versão.
-2. `deploy-vm.sh` acha a VM pelo DHCP do libvirt (`virsh domifaddr exec`). Para `infra` e `config`,
+2. `deploy-vm.sh` acha a VM pelo DHCP do libvirt (`virsh domifaddr server-scripts`). Para `infra` e `config`,
    confere que o commit está na `main` e copia `infra/` e `deploy/` daquele commit para
    `~/exec-infra` na VM (`git archive`; o `.env` e os segredos não estão no repositório e não são
    tocados). No `config`, antes de copiar, guarda na VM os arquivos que vão ser substituídos.
@@ -195,8 +213,8 @@ uma rota que a API no ar ainda não tem responde 404; foi o que aconteceu com `/
 
 **Preparação, uma vez:**
 - no servidor físico, o clone `~/projects/serverScripts.INFRA` na `main`, e o usuário do deploy
-  (`diego`) no grupo `libvirt`, para ler o endereço da VM: `virsh -c qemu:///system domifaddr exec
-  --source lease` precisa responder sem `sudo`;
+  (`diego`) no grupo `libvirt`, para ler o endereço da VM: `virsh -c qemu:///system domifaddr
+  server-scripts --source lease` precisa responder sem `sudo`;
 - esse usuário entra na VM como `ops` com a própria chave, sem senha na chave (`ssh -o
   BatchMode=yes ops@<ip> true`);
 - nos repositórios serverScripts.API e serverScripts.INFRA, os mesmos `TAILSCALE_CLIENT_SECRET`,
