@@ -160,7 +160,13 @@ services:
       - ${EXEC_ROOT}/prep-logs:/srv/exec/prep-logs:ro
       - ${EXEC_ROOT}/activity:/srv/exec/activity:ro
       - ${EXEC_ROOT}/llm:/srv/exec/llm
-    networks: [control_net, egress_net]
+    networks:
+      control_net: {}
+      # The service sessions' health (plan 5.10): the worker marks a session running once its port
+      # answers on the node; slurmd's firewall lets it in by this name (service_callers).
+      compute_net:
+        aliases: [scripts-worker]
+      egress_net: {}
 
   slurmctld:
     <<: *slurm
