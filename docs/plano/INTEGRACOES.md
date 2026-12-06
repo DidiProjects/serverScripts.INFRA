@@ -175,6 +175,11 @@ dentro da sessão.
 
 O `llama-server` tem API compatível com a da OpenAI, mas só é usado de dentro do próprio job de IA.
 
+Exceção: as **sessões de serviço** (plano, seção 5.10). A imagem atende HTTP em `$PORT`, e o
+serviço que a abriu fala com ela por `/v1/services/{id}/http/{caminho}`, repassado pela
+`scripts-api` com *streaming* até o nó e a porta que ela reservou. O portal não mostra essas
+sessões às pessoas.
+
 ---
 
 ## 10. Notificações
