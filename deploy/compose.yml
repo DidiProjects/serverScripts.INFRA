@@ -39,7 +39,6 @@ x-scripts: &scripts
   environment:
     AUTHENTIK_ISSUER: ${AUTHENTIK_ISSUER:?}
     SCRIPTS_AUDIENCE: ${SCRIPTS_AUDIENCE:-trem}
-    SERVICES_ISSUER: ${SERVICES_ISSUER:-}
     AUTHENTIK_API_URL: ${AUTHENTIK_URL:?}
     AUTHENTIK_API_TOKEN_FILE: /run/secrets/authentik_api_token
     SLURMRESTD_URL: http://slurmrestd:6820
