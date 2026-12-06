@@ -354,17 +354,29 @@ saúde declarada no cadastro. Nada de Jupyter nem de peça da plataforma dentro 
 publicada pelo CI do repositório dela no `ghcr.io/didiprojects` e entra na VM **pelo digest**, só
 convertida para `.sif` como as dos IDEs: nada é construído no servidor.
 
-**Cadastro (admin).** Por cliente: as imagens permitidas (repositório + *digest*), o teto de CPUs e
-memória, o tempo máximo, a inatividade e a rota de saúde. Pessoas não veem nem abrem sessões de
+**Cadastro (admin).** Por cliente, cada serviço tem **opções em ordem de preferência**. Cada opção
+é uma imagem (repositório + *digest*), os modelos que ela monta e o **recurso que precisa**: GPUs
+e núcleos (a memória vem com os núcleos). Também o tempo máximo, a inatividade e a rota de saúde.
+Exemplo: (1) imagem com CUDA e modelo maior, 1 GPU + 4 núcleos; (2) llama.cpp em CPU, 18 núcleos.
+Cadastrar uma versão nova de uma opção aposenta a anterior. Pessoas não veem nem abrem sessões de
 serviço.
+
+**GPU.** É um recurso do Slurm (GRES `gpu`) que, por enquanto, **só as sessões de serviço** podem
+pedir. A sessão de uma pessoa tem o campo, mas a `scripts-api` recusa qualquer GPU e o portal não o
+mostra. Enquanto a VM não tem placa (`NODE_GPUS=0`), o nó não oferece nenhuma e as sessões de
+serviço vão para a opção de núcleos.
 
 **Fluxo.**
 
-1. O serviço pede `POST /v1/services` com imagem, CPUs e o **período** da sessão. A `scripts-api`
-   confere o cadastro, escolhe uma porta livre da faixa de serviços e submete o job na partição
-   `svc`, classe **`normal`**, como a conta de serviço do cliente (uid ≥ 10000, sem projeto
-   montado), com o período como limite de tempo do job. O pedido é "assim que possível": o job
-   espera na fila como a sessão de uma pessoa. Para a LLM, o pedido inicial é de **1 h**.
+1. O serviço pede `POST /v1/services` com o nome do serviço e o **período** da sessão. A
+   `scripts-api` consulta no Slurm as GPUs livres agora (menos as das próprias sessões de serviço
+   ainda na fila) e fica com a primeira opção que cabe. Uma GPU ocupada não faz esperar: vale a
+   próxima opção. A opção de núcleos sempre serve. A `scripts-api` escolhe uma porta livre da
+   faixa de serviços e submete o job na partição `svc`, classe **`normal`**, como a conta de
+   serviço do cliente (uid ≥ 10000, sem projeto montado), com os recursos da opção e o período
+   como limite de tempo do job. O pedido é "assim que possível": o job espera na fila como a
+   sessão de uma pessoa, e num dia cheio os núcleos podem só sobrar horas depois. Enquanto espera,
+   a sessão mostra a previsão de início do Slurm. Para a LLM, o pedido inicial é de **1 h**.
 2. O job roda a imagem em Apptainer (`--containall`, sem `/srv`, sem rede de saída) com `$PORT`.
 3. A `scripts-api` testa a rota de saúde e publica `service.state_changed`
    (`starting` → `running` → `ended`), também em `GET /v1/services/{id}`.
@@ -375,8 +387,9 @@ serviço.
    chamada repassada conta como atividade; sem chamadas pelo tempo de inatividade do cadastro, a
    `scripts-api` encerra o job e libera os núcleos. `DELETE /v1/services/{id}` encerra antes.
 6. Esperar a fila, o modelo subir e a sessão acabar é problema de quem consome: a trem.API (e o
-   linkedinho, que usa a LLM por ela) trata "ainda subindo", "encerrada" e pede uma sessão nova
-   quando precisar.
+   linkedinho, que usa a LLM por ela) trata "na fila", "ainda subindo" e "encerrada", e pede uma
+   sessão nova quando precisar. Sem núcleos livres, a análise fica para quando a sessão estiver
+   `running`: quem consome espera o tempo que a fila levar, sem desistir no meio.
 
 **Pesos do modelo.** Fora da imagem, em `/srv/exec/models` no disco cifrado da VM, montados **só
 leitura** na sessão de serviço e em nenhuma outra. O arquivo entra por operação do admin na VM
@@ -723,6 +736,10 @@ sessões persistentes e inspeção TLS), por isso vêm antes de qualquer tela.
     a LLM, "assim que possível"); a sessão não fica sempre aberta e é liberada se ficar ociosa;
     quem consome trata a espera e o fim. Pesos em `/srv/exec/models`, só leitura, fora da imagem.
     Descartada: classe `fundo`, que cederia a máquina às pessoas no meio de uma conversa.
+    **Detalhe (2026-12-06):** o serviço tem opções por recurso (GPU e núcleos), e vale a
+    primeira com GPU livre na hora; senão, a de núcleos, que espera a fila. GPU é GRES do Slurm,
+    por ora só para sessões de serviço. Descartada: esperar a GPU ocupada, que deixaria a
+    conversa parada por até uma sessão inteira de outro cliente.
 
 **Em aberto, para as próximas rodadas de detalhe:**
 
