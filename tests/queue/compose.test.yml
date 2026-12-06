@@ -34,13 +34,22 @@ services:
       compute_net:
         aliases: [scripts-api]
 
-  # The real API's database, migrations and worker never start here (no profile turns them on).
+  # The real API's database and migrations never start here (no profile turns them on).
   scripts-db:
     profiles: !override [real-api]
   scripts-migrate:
     profiles: !override [real-api]
+
+  # The worker's networks and name only, for step 19: it checks the service sessions' health on
+  # the node's ports, which the firewall opens to it by name. Nothing of the real one runs.
   scripts-worker:
-    profiles: !override [real-api]
+    image: ${JUPYTERHUB_IMAGE}
+    profiles: !override [control]
+    entrypoint: [sleep, infinity]
+    command: !reset []
+    depends_on: !reset {}
+    volumes: !override []
+    secrets: !override []
 
   # Stands in for GitHub behind the git-gateway (roadmap 3.3), with the platform's token.
   fake-github:

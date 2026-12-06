@@ -16,8 +16,9 @@
 # (compute_net is internal; the egress layer of phase 3 adds its proxies here).
 # Nor the service sessions' ports (21000-21999, plan 5.10), anywhere, loopback included: a person's
 # session or another service on this node would otherwise talk to a service directly. The same
-# ports accept connections only from the scripts-api (set service_callers, filled every 30 s by
-# slurmd's entrypoint from its name; empty, nobody gets in), which relays to them.
+# ports accept connections only from the scripts-api, which relays to them, and the
+# scripts-worker, which checks their health (set service_callers, filled every 30 s by slurmd's
+# entrypoint from their names; empty, nobody gets in).
 # The node itself (root, slurm, munge) is unrestricted.
 
 table inet exec_sessions
