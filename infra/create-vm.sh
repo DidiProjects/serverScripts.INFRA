@@ -7,7 +7,7 @@
 # again with the VM already defined does nothing: the disks are never recreated.
 set -euo pipefail
 
-VM_NAME=${VM_NAME:-exec}
+VM_NAME=${VM_NAME:-server-scripts}
 VM_VCPUS=${VM_VCPUS:-24}
 VM_MEMORY_MB=${VM_MEMORY_MB:-110592}
 VM_ADMIN_USER=${VM_ADMIN_USER:-ops}

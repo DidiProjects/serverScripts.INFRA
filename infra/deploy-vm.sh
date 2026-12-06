@@ -15,7 +15,7 @@ set -euo pipefail
 
 CLONE=${CLONE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 VM_USER=${VM_USER:-ops}
-VM_DOMAIN=${VM_DOMAIN:-exec}
+VM_DOMAIN=${VM_DOMAIN:-server-scripts}
 VM_DIR=${VM_DIR:-exec-infra}
 
 die() { echo "deploy-vm: $*" >&2; exit 1; }
