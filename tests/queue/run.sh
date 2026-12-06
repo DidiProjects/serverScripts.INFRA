@@ -901,8 +901,9 @@ echo "ok: encrypted projects: only ciphertext on disk; a session opens its proje
 # read-only, and only the scripts-api reaches that port: not a person's session, not another
 # service, not another container of compute_net.
 svc_digest=$(printf '%064d' 0 | tr 0 a)
-mkdir -p "$work/exec/images/services" "$work/exec/models"
-printf peso >"$work/exec/models/peso.bin"
+# As root on the node: the running stack owns EXEC_ROOT (CI, 2026-12-06: "Permission denied").
+compose exec -T slurmd sh -c 'install -d -m 0755 /srv/exec/images/services /srv/exec/models &&
+  printf peso >/srv/exec/models/peso.bin && chmod 0644 /srv/exec/models/peso.bin'
 cat >"$work/svc.def" <<'DEF'
 Bootstrap: localimage
 From: /w/exec/images/ide-jupyter.sif
