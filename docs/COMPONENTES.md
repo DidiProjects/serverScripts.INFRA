@@ -15,6 +15,10 @@ Legenda de privilégios: **nenhum** = usuário não root, sistema de arquivos so
 - **Faz:** termina o HTTPS dentro da VM, na porta 8443 (sem root); roteia `/v1/*` para
   `scripts-api:8000` e `/hub/*`, `/user/*` para o proxy do `jupyterhub:8000`. O resto, inclusive
   `/internal/*` da API, responde 404.
+- **Entrada local** (plano 5.10): `LOCAL_HOST:8444`, publicada só em `LOCAL_ENTRY_ADDR` (o
+  endereço da VM na rede do libvirt), para serviços do servidor físico. Atende só
+  `/v1/services` e `/v1/services/*` (repassados sem buffer: respostas em *streaming*); todo o
+  resto responde 404. Mesmos cabeçalhos, TLS e filtros de log da entrada pública.
 - **Config:** `deploy/config/Caddyfile`. Certificado por DNS-01 com token restrito à zona.
   Cabeçalhos: HSTS, `X-Content-Type-Options`, `Referrer-Policy`, sem `Server`. Os logs (acesso e
   erro) guardam de `/user/*` só `/user/<nome>/` e cortam a query de toda URL
