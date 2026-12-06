@@ -159,6 +159,9 @@ papéis.
 - memória presa aos núcleos nas partições `ide` e `prep` (`DefMemPerCPU` = `MaxMemPerCPU` =
   `NODE_MEMORY_MB / NODE_CPUS`, decisão 12.22), para a reserva garantir também a memória;
 - `SelectType=select/cons_tres`, `cgroup.conf` com `ConstrainCores`, `ConstrainRAMSpace`;
+- GPU como GRES (`GresTypes=gpu`, `gres/gpu` na contabilidade): o nó só ganha `Gres` e
+  `gres.conf` com `NODE_GPUS` acima de 0, aplicado pelo `entrypoint.sh` depois de renderizar o
+  template. Com 0 (hoje), o Slurm recusa job que pede GPU;
 - `AuthAltTypes=auth/jwt` com a chave em segredo; `munge` para o tráfego interno.
 
 **`slurmd` (exceção de privilégios): container `privileged`.** É o nó de execução, que num
@@ -389,6 +392,8 @@ O que um projeto instala fica nele, para as próximas sessões, nunca na imagem 
   sem saída, com `HOST`, `PORT` (`21000-21999`, escolhida pela API) e os modelos pedidos de
   `/srv/exec/models` em `/models/<nome>`, só leitura. Confere cada variável antes de chamar o
   Apptainer.
+- Com `SERVICE_GPUS` acima de 0 (a opção com GPU que a API escolheu), roda com `--nv`: o driver
+  NVIDIA do nó, limitado pelo Slurm às GPUs do job.
 - O `.sif` vem de `infra/service-image.sh`, que baixa a imagem do `ghcr.io/didiprojects` pelo
   digest e só converte (como os IDEs).
 - Só a `scripts-api` alcança a porta (firewall do nó, ARQUITETURA 3.1).

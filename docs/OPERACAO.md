@@ -99,6 +99,9 @@ nas seguintes. Nada é construído no servidor.
      `sudo ~/exec-infra/infra/service-image.sh ghcr.io/didiprojects/<nome>@sha256:<digest>` (só
      pelo digest; o arquivo fica em `/srv/exec/images/services/<digest>.sif`). Modelos em
      `/srv/exec/models/<nome>`, root, `0644`, com o hash conferido ao copiar.
+   - **GPU** (quando houver placa): passar a placa à VM (VFIO), driver NVIDIA na VM, os
+     `/dev/nvidia*` para o `slurmd` e `NODE_GPUS` no `deploy/.env`; até lá fica `0` e as sessões
+     de serviço vão para a opção de núcleos.
 6. **Pangolin:** um site para esta VM (id em `PANGOLIN_SITE_ID` e o endereço do servidor em
    `PANGOLIN_ENDPOINT`, no `deploy/.env`; o segredo em `secrets/pangolin_site.secret`) e um
    Resource **TCP** em `PUBLIC_HOST:PUBLIC_PORT` com alvo `edge:8443`. TCP, não HTTP: o TLS
