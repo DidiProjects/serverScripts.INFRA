@@ -19,6 +19,9 @@ chmod 0600 /etc/sssd/sssd.conf
 
 # Stale sockets from a previous run would make clients talk to nothing.
 rm -f /var/lib/sss/pipes/nss /var/lib/sss/pipes/private/*
+# sssd is PID 1 here, so a pidfile left by a run that was killed (the VM shutting down gives it
+# 10 s) names PID 1 again, which is alive: sssd refused to start, in a loop, after every reboot.
+rm -f /run/sssd.pid
 install -d -m 0755 /var/lib/sss/pipes /var/lib/sss/mc
 install -d -m 0700 /var/lib/sss/pipes/private
 
