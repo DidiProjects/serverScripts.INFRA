@@ -80,12 +80,19 @@ job_cgroup() {
 # Every 30 s, as root, for each job on the node (folders from the node's Prolog, gone with its
 # Epilog): its notice from Slurm's view of it (session-notice.sh), its CPU time for the API's
 # inactivity check (session-activity.sh; files of jobs gone are removed), and, for jobs in
-# partition ide-net, the firewall rule that lets their cgroup reach the egress-proxy. The rules are rebuilt
+# partition ide-net, the firewall rule that lets their cgroup reach the egress-proxy, and the
+# scripts-api's address for the service ports (service_callers). The rules are rebuilt
 # in one nft transaction; a job that ended in between makes it fail, and the next round retries.
 session_loop() {
-  local dir job cgroup rules error depth level file
+  local dir job cgroup rules error depth level file caller
   while sleep 30; do
     rules="flush chain inet exec_sessions internet"
+    # Who may open the service sessions' ports (plan 5.10): the scripts-api, by its current
+    # address. Not resolved, the set stays empty and nobody gets in.
+    rules+=$'\n'"flush set inet exec_sessions service_callers"
+    for caller in $(getent ahostsv4 scripts-api 2>/dev/null | awk '{ print $1 }' | sort -u); do
+      rules+=$'\n'"add element inet exec_sessions service_callers { $caller }"
+    done
     for dir in /run/exec-notice/*/; do
       [ -d "$dir" ] || continue
       job=$(basename "$dir")
