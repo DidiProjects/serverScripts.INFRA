@@ -79,8 +79,13 @@ antes do `slurmd`; sem as regras, o nó não sobe), filtrando pelo **uid de quem
 | Origem | Destino permitido |
 |---|---|
 | uids de sistema (`slurmd`, root, `munge`) | tudo (`slurmctld`, API do hub) |
-| uids de pessoas e de serviço (≥ 10000) | loopback (kernels do próprio IDE, resolvedor do Docker), exceto as portas do Slurm; API do hub (`8081`, registro do servidor do IDE); `pkg-proxy` (`pacotes:8080`); `git-gateway` (`8082`); `egress-proxy` (`3128`) só do cgroup de um job da partição `ide-net` (projeto com internet) |
+| uids de pessoas e de serviço (≥ 10000) | loopback (kernels do próprio IDE, resolvedor do Docker), exceto as portas do Slurm e as das sessões de serviço (`21000-21999`); API do hub (`8081`, registro do servidor do IDE); `pkg-proxy` (`pacotes:8080`); `git-gateway` (`8082`); `egress-proxy` (`3128`) só do cgroup de um job da partição `ide-net` (projeto com internet) |
 | qualquer outro destino | recusado na hora (TCP reset) |
+
+Na entrada, as portas das sessões de serviço (`21000-21999`, plano 5.10) só aceitam a `scripts-api`:
+o `entrypoint.sh` põe o endereço dela no conjunto `service_callers` a cada 30 s. Sem resolver o
+nome, o conjunto fica vazio e ninguém entra. Assim nem a sessão de uma pessoa, nem outro serviço,
+nem outro container da `compute_net` falam com um serviço sem passar pela API.
 
 O IP do próprio nó também fica fechado: medido no PR 3.1, o tráfego para ele sai pela interface
 `lo`, então liberar "a interface de loopback" abriria o `slurmd`; só os endereços `127.0.0.0/8` e
@@ -124,7 +129,8 @@ Em outro servidor que só execute (futuro), sobe só `compute`.
 ├── activity/<job>.json            tempo de CPU de cada job de sessão (root, a cada 30 s), para a inatividade da API
 ├── slurm-logs/                    logs dos jobs (saída do IDE e do prólogo, sem dados)
 ├── images/                        cache dos .sif
-├── models/                        modelo da IA, só leitura
+│   └── services/<digest>.sif      imagens das sessões de serviço, pelo digest
+├── models/                        modelos da IA, só leitura
 ├── llm/<lote>/                    entradas e respostas dos lotes de IA
 ├── db/postgres/, db/mariadb/      bancos
 ├── openbao/                       armazenamento do OpenBao
