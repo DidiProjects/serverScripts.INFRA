@@ -172,6 +172,7 @@ services:
     environment:
       NODE_CPUS: ${NODE_CPUS:?}
       NODE_MEMORY_MB: ${NODE_MEMORY_MB:?}
+      NODE_GPUS: ${NODE_GPUS:-0}
       # Job start/end events for the scripts-api (empty: none are sent).
       SCRIPTS_API_EVENTS_URL: ${SCRIPTS_API_EVENTS_URL:-}
     volumes:

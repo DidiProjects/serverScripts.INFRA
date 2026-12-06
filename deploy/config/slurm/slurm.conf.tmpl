@@ -33,13 +33,17 @@ TaskPlugin=task/cgroup
 JobAcctGatherType=jobacct_gather/cgroup
 SelectType=select/cons_tres
 SelectTypeParameters=CR_Core_Memory
+# GPUs are a GRES the node offers only once a card is passed to the VM (NODE_GPUS in deploy/.env,
+# 0 today: no Gres on the node and no gres.conf). Only service sessions ask for them; the
+# scripts-api refuses people's sessions any GPU for now.
+GresTypes=gpu
 
 # Accounting: only people and services registered by the scripts-api (sacctmgr associations,
 # one account per project or client) can run jobs; usage feeds fair-share and the history.
 AccountingStorageType=accounting_storage/slurmdbd
 AccountingStorageHost=slurmdbd
 AccountingStorageEnforce=associations,limits,qos,safe
-AccountingStorageTRES=cpu,mem
+AccountingStorageTRES=cpu,mem,gres/gpu
 JobAcctGatherFrequency=30
 
 PriorityType=priority/multifactor

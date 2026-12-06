@@ -923,6 +923,16 @@ svc_env="ALL,SERVICE_ID=6f1c2b8e-1d2a-4c3b-9e8f-0a1b2c3d4e5f,SERVICE_IMAGE=$svc_
 bad=$(AS=scripts-svc submit --partition=svc --qos=normal --account=svc-teste --cpus-per-task=1 --time=5 \
   --export="$svc_env,SERVICE_PORT=8081" /usr/local/libexec/exec/service-run.sh)
 [ "$(wait_job "$bad")" = FAILED ] || fail "a service job on port 8081 was not refused"
+bad=$(AS=scripts-svc submit --partition=svc --qos=normal --account=svc-teste --cpus-per-task=1 --time=5 \
+  --export="$svc_env,SERVICE_PORT=21000,SERVICE_GPUS=x" /usr/local/libexec/exec/service-run.sh)
+[ "$(wait_job "$bad")" = FAILED ] || fail "a service job with a bad SERVICE_GPUS was not refused"
+# No GPU on the node (NODE_GPUS=0): Slurm knows the GRES and refuses a job that asks for one.
+compose exec -T slurmctld grep -qx 'GresTypes=gpu' /etc/slurm/slurm.conf \
+  || fail "slurm.conf does not declare the gpu GRES"
+if AS=scripts-svc submit --partition=svc --qos=normal --account=svc-teste --cpus-per-task=1 --time=5 \
+  --gpus=1 --export="$svc_env,SERVICE_PORT=21000" /usr/local/libexec/exec/service-run.sh 2>/dev/null; then
+  fail "a job asking for a GPU was accepted on a node without one"
+fi
 
 svc_job=$(AS=scripts-svc submit --partition=svc --qos=normal --account=svc-teste --cpus-per-task=1 --time=60 \
   --export="$svc_env,SERVICE_PORT=21000" /usr/local/libexec/exec/service-run.sh)
