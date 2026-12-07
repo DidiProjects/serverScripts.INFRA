@@ -221,6 +221,9 @@ class GatewayTest(unittest.TestCase):
         self.assertTrue(Path("/etc/passwd").exists())
         self.assertTrue((project / "keep-outside").exists())
 
+    def test_09_destroying_a_project_without_folder_is_not_found(self):
+        self.assertEqual(call("destroy", {"project": "sumido", "confirm": "sumido"}), (404, {"ok": False, "error": "not_found"}))
+
 
 KEY = "chave-do-projeto-cifra-0123456789abcdef"
 

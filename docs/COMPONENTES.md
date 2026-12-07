@@ -76,7 +76,7 @@ Legenda de privilégios: **nenhum** = usuário não root, sistema de arquivos so
   na criação; o destino ocupado falha já aqui), `upload_status` (quanto chegou), `upload_append`
   (`?project=&person=&upload_id=&offset=`, o corpo são os bytes), `upload_commit` (`upload_id`;
   `sha256` opcional; responde o tamanho e o `sha256` calculado; nunca sobrescreve),
-  `upload_abort`, `usage`, `destroy` (`confirm` = o slug). **Não existe** `read`. Respostas `{"ok": true, ...}` ou
+  `upload_abort`, `usage`, `destroy` (`confirm` = o slug; projeto sem pasta: `404 not_found`). **Não existe** `read`. Respostas `{"ok": true, ...}` ou
   `{"ok": false, "error": "<código>"}`, nunca com caminho.
 - **Como age como a pessoa:** confere por NSS (`sssd`) que a pessoa está no grupo
   `exec-proj-<slug>` e que a pasta do projeto é desse grupo; então a operação roda num processo
