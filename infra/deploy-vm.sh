@@ -27,8 +27,10 @@ case "$component" in api | infra | config) ;; *) die "usage: deploy-vm.sh api|in
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "usage: deploy-vm.sh api|infra|config <40-character commit sha>"
 
 # The VM's address on libvirt's network, from its DHCP lease (no address kept in the repository).
+# "|| true": a failing virsh (unknown domain) made the assignment fail, and set -e left without a
+# word before the message below (2026-12-06, the domain renamed from exec).
 vm_ip=${VM_IP:-$(virsh -c qemu:///system domifaddr "$VM_DOMAIN" --source lease 2>/dev/null |
-  awk '$3 == "ipv4" { sub("/.*", "", $4); print $4; exit }')}
+  awk '$3 == "ipv4" { sub("/.*", "", $4); print $4; exit }' || true)}
 [ -n "$vm_ip" ] || die "no address for the VM '$VM_DOMAIN' (is it running? virsh start $VM_DOMAIN)"
 vm=(ssh -o BatchMode=yes -o ConnectTimeout=15 "$VM_USER@$vm_ip")
 

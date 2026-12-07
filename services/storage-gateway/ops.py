@@ -345,7 +345,12 @@ def op_usage(root: str, req: dict) -> dict:
 
 def op_destroy(root: str, req: dict) -> dict:
     """Everything in the project, without listing it (closing a project). Run as root."""
-    fd = open_dir(root, [])
+    # No folder is nothing to destroy, which the scripts-api takes as done. As io_error it retried
+    # every minute without end (project qa-tres, 2026-12-07).
+    try:
+        fd = open_dir(root, [])
+    except FileNotFoundError:
+        raise OpError("not_found") from None
     try:
         for name in os.listdir(fd):
             if os.path.isdir(os.path.join(root, name)) and not os.path.islink(os.path.join(root, name)):
