@@ -912,7 +912,7 @@ Bootstrap: localimage
 From: /w/exec/images/ide-jupyter.sif
 
 %runscript
-    mkdir -p /tmp/www && cp /models/peso.bin /tmp/www/
+    mkdir -p /tmp/www && cp /models/peso.bin /tmp/www/ && echo "$MODEL_FILE" >/tmp/www/model_file
     if touch /models/escrita 2>/dev/null; then echo rw >/tmp/www/models; else echo ro >/tmp/www/models; fi
     cd /tmp/www && exec python3 -m http.server "$PORT" --bind "$HOST"
 DEF
@@ -956,6 +956,7 @@ for _ in $(seq 1 60); do
 done
 [ "$seen" = peso ] || { compose logs --tail 20 slurmd >&2; fail "the scripts-api does not reach the service (got '$seen')"; }
 [ "$(from_api /models)" = ro ] || fail "the service could write to its model"
+[ "$(from_api /model_file)" = peso.bin ] || fail "the service was not told its model as MODEL_FILE"
 # The worker marks a session running once its port answers: without it no session became ready
 # (2026-12-06). Its address joins the set within 30 s, like the scripts-api's.
 seen=""

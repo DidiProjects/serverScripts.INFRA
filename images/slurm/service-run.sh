@@ -14,7 +14,8 @@
 #   SERVICE_PORT    21000-21999: the services' range, below the ports the node hands out at random
 #                   (IDEs and kernels take ephemeral ports, 32768 and up)
 #   SERVICE_MODELS  optional, space-separated file names in /srv/exec/models, each bound read-only
-#                   at /models/<name>
+#                   at /models/<name>. With exactly one (an option names one model), the image is
+#                   told which as MODEL_FILE, over the one it was built with
 #   SERVICE_GPUS    optional, 0-8: the GPUs Slurm gave the job (the option's); above 0 the image
 #                   gets the node's NVIDIA driver (--nv), limited to those GPUs by Slurm
 set -euo pipefail
@@ -28,11 +29,17 @@ image=/srv/exec/images/services/$SERVICE_IMAGE.sif
 [ -f "$image" ] || fail "image $SERVICE_IMAGE not on the node"
 
 binds=()
+count=0
 for model in ${SERVICE_MODELS:-}; do
   [[ $model =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || fail "bad model name"
   [ -f "/srv/exec/models/$model" ] || fail "model $model missing"
   binds+=(--bind "/srv/exec/models/$model:/models/$model:ro")
+  count=$((count + 1))
 done
+
+# The admin picks the model per option; the image no longer has to be rebuilt to change it.
+model_env=""
+[ "$count" -ne 1 ] || model_env=",MODEL_FILE=$model"
 
 gpu=()
 [ "${SERVICE_GPUS:-0}" -eq 0 ] || gpu=(--nv)
@@ -40,5 +47,5 @@ gpu=()
 # The image's own runscript (its Docker CMD/ENTRYPOINT) is the service. --containall: no /srv, no
 # host /tmp or home; it starts in its own private /tmp.
 exec apptainer run --containall --cleanenv --no-home --pwd /tmp "${gpu[@]}" "${binds[@]}" \
-  --env "HOST=0.0.0.0,PORT=$SERVICE_PORT,MODELS_DIR=/models,SERVICE_ID=$SERVICE_ID" \
+  --env "HOST=0.0.0.0,PORT=$SERVICE_PORT,MODELS_DIR=/models,SERVICE_ID=$SERVICE_ID$model_env" \
   "$image"
