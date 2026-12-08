@@ -394,8 +394,9 @@ O que um projeto instala fica nele, para as próximas sessões, nunca na imagem 
   período pedido como limite de tempo (plano 5.10).
 - Roda `/srv/exec/images/services/<digest>.sif` com `apptainer run --containall`, sem projeto e
   sem saída, com `HOST`, `PORT` (`21000-21999`, escolhida pela API) e os modelos pedidos de
-  `/srv/exec/models` em `/models/<nome>`, só leitura. Confere cada variável antes de chamar o
-  Apptainer.
+  `/srv/exec/models` em `/models/<nome>`, só leitura. Com um só modelo (a opção do admin nomeia
+  um), a imagem recebe o nome em `MODEL_FILE`, por cima do que veio nela: trocar o modelo é mudar
+  a opção, sem reconstruir a imagem. Confere cada variável antes de chamar o Apptainer.
 - Com `SERVICE_GPUS` acima de 0 (a opção com GPU que a API escolheu), roda com `--nv`: o driver
   NVIDIA do nó, limitado pelo Slurm às GPUs do job.
 - O `.sif` vem de `infra/service-image.sh`, que baixa a imagem do `ghcr.io/didiprojects` pelo
